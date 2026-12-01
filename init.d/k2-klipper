@@ -9,8 +9,8 @@ description="K2 Unlocked Klipper host"
 : "${klipper_nice:=-5}"
 : "${klipper_user:=klipper:klipper}"
 : "${klipper_data:=/mnt/UDISK/.k2-unlocked/printer_data}"
-: "${klipper_runtime:=/run/k2-unlocked}"
-: "${klipper_logs:=/var/log/k2-unlocked}"
+: "${klipper_runtime:=/run/k2-unlocked/klipper}"
+: "${klipper_logs:=/var/log/k2-unlocked/klipper}"
 
 klipper_python="/usr/lib/k2-unlocked/venvs/klipper/bin/python"
 klipper_entry="/usr/lib/k2-unlocked/klipper/klippy/klippy.py"
@@ -44,13 +44,8 @@ start_pre() {
         return 1
     fi
 
-    # Moonraker needs membership in Klipper's group and must use the same socket
-    # path. Preserve the ownership and permissions of existing shared directories.
-    if [ ! -d "$klipper_runtime" ]; then
-        checkpath --directory --mode 0750 --owner "$klipper_user" "$klipper_runtime" || return 1
-    fi
-    if [ ! -d "$klipper_logs" ]; then
-        checkpath --directory --mode 0750 --owner "$klipper_user" "$klipper_logs" || return 1
-    fi
-    return 0
+    # Keep the Platform-managed parent directories root-owned.
+    mkdir -p "${klipper_runtime%/*}" "${klipper_logs%/*}" || return 1
+    checkpath --directory --mode 0750 --owner "$klipper_user" "$klipper_runtime" || return 1
+    checkpath --directory --mode 0750 --owner "$klipper_user" "$klipper_logs"
 }

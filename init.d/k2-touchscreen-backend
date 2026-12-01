@@ -1,0 +1,41 @@
+#!/sbin/openrc-run
+
+description="K2 Unlocked touchscreen backend"
+
+: "${touchscreen_python:=/usr/bin/python3}"
+: "${touchscreen_root:=/usr/lib/k2-unlocked/touchscreen}"
+: "${touchscreen_config:=/mnt/UDISK/.k2-unlocked/printer_data/config/native-screen.cfg}"
+: "${touchscreen_runtime:=/run/k2-unlocked/touchscreen}"
+: "${touchscreen_logs:=/var/log/k2-unlocked}"
+
+command="$touchscreen_python"
+command_args="$touchscreen_root/backend/service.py --config $touchscreen_config --socket $touchscreen_runtime/screen.sock"
+command_user="touchscreen:touchscreen"
+output_log="$touchscreen_logs/touchscreen-backend.log"
+error_log="$output_log"
+umask="0027"
+supervisor="supervise-daemon"
+respawn_delay=5
+respawn_max=3
+respawn_period=60
+retry="TERM/10/KILL/2"
+
+depend() {
+    need localmount
+    use k2-storage
+    after k2-moonraker
+}
+
+start_pre() {
+    if ! mountpoint -q /mnt/UDISK; then
+        eerror "Mount persistent storage at /mnt/UDISK before starting the touchscreen."
+        return 1
+    fi
+    if [ ! -x "$command" ] || [ ! -r "$touchscreen_root/backend/service.py" ] || [ ! -s "$touchscreen_config" ]; then
+        eerror "Touchscreen backend requires Python, its service script and $touchscreen_config."
+        return 1
+    fi
+
+    mkdir -p "${touchscreen_runtime%/*}" "$touchscreen_logs" || return 1
+    checkpath --directory --mode 0750 --owner "$command_user" "$touchscreen_runtime"
+}
