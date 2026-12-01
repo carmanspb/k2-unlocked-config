@@ -5,36 +5,90 @@ Printer profiles and reusable G-code for
 Python hardware drivers live in
 [k2-unlocked-klipper](https://github.com/carmanspb/k2-unlocked-klipper).
 
-The K2 Plus profile is a software-reviewed reference, not a hardware-qualified
-installation. It requires the motor, homing, Z alignment, PRTouch, thermal, CFS,
-accelerometer and integration compatibility PRs in the Klipper fork.
+The K2, K2 Pro and K2 Plus profiles are for the board revisions below.
+Validate each on hardware before printing. They require the K2 motor, probe,
+thermal, CFS and accelerometer drivers in the Klipper fork.
 
 ## Layout and local configuration
 
-Keep `profiles/` and `macros/` together so relative includes resolve. Create a
-local `printer.cfg` outside this repository with:
+The Klipper source lives in `config/klipper/`. The model files are grouped
+under `models/`. Shared PRTouch, CFS, print macros, optional hardware and the
+printer override template sit alongside them. `config/` also holds the web
+UI, Moonraker, nginx and touchscreen configs. OpenRC definitions are in
+`init.d/`.
 
-```ini
-[include k2-unlocked-config/profiles/k2-plus/printer.cfg]
-[include machine-local.cfg]
+```sh
+python tools/build_klipper_config.py --model k2-plus --probe prtouch \
+  --output /tmp/k2-plus-config
 ```
 
-Use a local include for UART paths, virtual-SD path, PID tuning, rotation-distance
-calibration, nozzle offset, cutter calibration, service coordinates, input shaping
-and any measured limits. Do not copy another printer's SAVE_CONFIG block.
-`SAVE_CONFIG` belongs to the local top-level configuration, not a tracked profile.
+The builder requires a new output directory. It writes the selected model
+into `printer.cfg`, which includes `prtouch.cfg`, `cfs.cfg`, `macros.cfg`
+and `printer-overrides.cfg` in that order. The bundle also contains
+`dxc2.cfg`, `micro-swiss-flowtech.cfg` and `cartographer.cfg`. The builder
+enables the selected options at the top of `printer-overrides.cfg`.
 
-The reference discovers one CFS box. Set `[box] box_count` to the actual count.
-Its runtime state path defaults beside the active top-level configuration.
-`cut_pos_x` is deliberately absent: qualify and calibrate the cutter before using
-filament changes that need cutting. No saved motor calibration is shipped.
+Pass `--overrides /path/to/local.cfg` to add local machine settings below the
+hardware includes. Use a self-contained local input for UART paths, storage or
+calibration overrides. On an existing install, stage the new bundle separately
+and preserve its local settings, enabled hardware and the `SAVE_CONFIG` block
+at the bottom of `printer.cfg` when applying updates.
 
-The hardware layout follows Grant's K2 Plus reference, including X endstop PB11,
-Y endstop PB12 and bottom switches PA15/PA8. Jacob's K2 profile swaps X/Y endstop
-pins; verify these inputs on the specific board before enabling motion. Reference
-heater PID values are starting values from the source profile, not measured
-calibration for your machine. The normalized PTC budget requires electrical
-qualification for the installed bed heater and mains variant.
+| Model | Factory reference | Normal X / Y / Z max (mm) | Extended Y max (mm) |
+| --- | --- | --- | ---: |
+| K2 | F021 / CR0CN200400C10 | 262 / 262 / 270 | 296.5 |
+| K2 Pro | F012 / CR0CN200400C10 | 302 / 302 / 302.5 | 331 |
+| K2 Plus | F008 / CR0CN240319C13 | 352.5 / 352 / 352.5 | 380 |
+
+Pass `--model k2`, `--model k2-pro` or `--model k2-plus` to produce the
+appropriate flat bundle.
+
+- **K2** uses K2 OpenKlipper's F021 reference and stock single-Z wiring.
+  Creality publishes a 296.5 mm Y limit. This profile reserves the travel
+  beyond 262 mm for the rear service zone. The bed starts with K2 OpenKlipper's
+  half-power profile. Verify that profile against the installed mains variant.
+- **K2 Pro** takes Jacob's motion limits and service geometry. Creality lists
+  332 mm Y and 303 mm Z as physical limits. This profile uses 331 mm for the
+  service zone and 302.5 mm for Z.
+- **K2 Plus** takes Jacob's 352 mm normal Y, 380 mm service Y and 352.5 mm Z
+  limits. Creality and K2 OpenKlipper list 400 mm Y and 360 mm Z. The shorter
+  limits retain the service boundary and the fork's 2.5 mm allowance beyond
+  the nominal 350 mm Z bottom switch. The published stock X/Y endstop pins
+  are PB11/PB12 for this board. Jacob's Plus config lists them in reverse.
+
+K2 and K2 Pro use a TMC2208 on their single Z motor and center-bed nozzle
+homing. The current bottom-switch alignment driver in our fork is for the
+dual-Z K2 Plus, which also runs Z tilt. Reference heater PID values are a
+starting point for commissioning. Confirm the board revision and check each
+heater, fan, endstop and service move on that hardware.
+
+The bundles include CFS settings whether or not a box is attached.
+`box_count` is the maximum discovery count. Set it to the connected count
+when using multiple boxes. CFS stores runtime state in `filament_box.json`
+beside `printer.cfg`. Cutter actuation position and input shaping stay in
+local calibration. The filament switch pauses and calls the shared runout
+macro. The macro only invokes CFS recovery with an online box and leaves
+external-spool prints paused for manual replacement.
+
+## Optional extruder and hotend
+
+Select either hardware override independently. Omitting a flag uses the stock
+component. The builder loads the selected hardware settings after the model
+and keeps measured values in `printer-overrides.cfg`.
+
+```sh
+python tools/build_klipper_config.py --model k2-plus --probe prtouch \
+  --extruder dxc2 --hotend micro-swiss-flowtech --output /tmp/k2-plus-upgraded
+```
+
+- **DXC2 extruder** uses a 40 mm pre-cut retract in K2 Unlocked's unload
+  workflow. Measure rotation distance and qualify the cutter and CFS unload
+  on the installed hardware. The vendor's stock-firmware retry option is
+  specific to Creality's workflow. [Phaetus firmware instructions](https://wiki.phaetus.com/en/DXC-2/attention)
+- **Micro Swiss FlowTech** selects the K2 Plus M3111 with its 350 °C rating
+  and matched thermistor. Tune PID for the installed hotend and record the
+  actual nozzle diameter locally. The M3115 for K2 and K2 Pro has a 300 °C
+  rating and needs its own model configuration. [Micro Swiss specifications](https://store.micro-swiss.com/products/flowtech-hotend-for-creality-k2-plus)
 
 ## Existing Cartographer scan workflow
 
@@ -43,97 +97,61 @@ configuration, measured scanner offsets, mesh geometry and macro workflow from
 [k2-unlocked-cartographer](https://github.com/carmanspb/k2-unlocked-cartographer).
 This profile does not install or flash that plugin.
 
-Copy its existing `config/macros.cfg` to the filename
-`cartographer-macros.cfg` at this repository root in the deployment copy. Keep
-scanner hardware and geometry in local files. Include those files and
-`profiles/k2-plus/cartographer-scan.cfg` after the base profile. Local geometry
-must match the actual mount; no personal mount offsets are shipped here.
+Provide the scanner's MCU and serial path, mount offsets, reachable mesh
+geometry and any local travel overrides together in the local settings input.
+The bundled `cartographer.cfg` contains the scan settings and macros.
 
-Do not include that project's OpenKlipper-specific `config/common.cfg` unchanged:
-it contains `[prtouch_mainline]`, a driver name from Grant's fork. The optional
-scan overlay supplies its scanner settings for our `[prtouch]` driver while
-including the existing macros unchanged. Those macros call `PRTOUCH_HOME_Z`,
-provided by the integration compatibility PR. It establishes nozzle-contact zero
-at the existing reference point before scanner reference calibration.
+```sh
+python tools/build_klipper_config.py --model k2-plus --probe cartographer \
+  --overrides /path/to/machine-overrides.cfg --output /tmp/k2-plus-cartographer
+```
+
+For a negative Y mount offset, verify that the coil's maximum mesh Y minus
+that offset fits both the stepper's Y range and the normal Y motion envelope.
+The workflow uses nozzle-contact Z before calibrating the scanner reference.
+Use the scan-only workflow that targets K2 Unlocked's `[prtouch]` driver.
+
+## G-code macro design
+
+The shared homing helper emits one command for missing axes, including when a
+caller supplies duplicate axes. CFS runout still calls a separate retract/wipe
+helper because it uses the CFS driver's nozzle-cleaning command.
+
+The shared `START_PRINT BED_TEMP=… EXTRUDER_TEMP=…` overlaps bed heating
+with nozzle cooldown and homing, then waits for the bed, tilts Z where
+configured, meshes and heats the nozzle for printing. Ensure the nozzle is
+clean for contact probing. The slicer supplies tool selection and any purge
+or prime moves. `END_PRINT` turns off heaters and the part fan and clears the
+mesh. Pause, resume and cancel use native Klipper commands. This baseline
+workflow still needs hardware qualification before printing.
 
 ## Validation
 
 Run the repository checker with the matching Klipper checkout and environment:
 
 ```sh
-python scripts/validate_profiles.py --klipper ../k2-unlocked-klipper
-python -m unittest discover -s tests
+python tools/validate_profiles.py --klipper ../k2-unlocked-klipper
+python -m unittest discover -s tools/tests
 ```
 
-It resolves the base profile with Klipper's own include parser, checks required
+It parses all three assembled base profiles using Klipper's own parser, checks required
 cross-component contracts and compiles/renders macro templates. It does not open
-MCUs, validate firmware dictionaries, heat or move a printer. Full connected-MCU
-startup and hardware qualification remain unperformed. Follow
+MCUs, validate firmware dictionaries, heat or move a printer.
+
+To exercise module loading, pin claims, kinematics and unused-option checks,
+pass `--host-config /path/to/staged/printer.cfg` using Klipper's Python
+environment. Use an isolated bundle with temporary G-code and CFS state paths.
+Cartographer also requires its plugin installed in the Klipper checkout and
+environment under test. The host check stops before MCU identification.
+Follow
 [hardware qualification](https://github.com/carmanspb/k2-unlocked-klipper/blob/feat/k2-integration-verification/docs/K2-adaptation/hardware-qualification.md)
 before accepting hardware behavior.
 
 ## Sources
 
-Profiles were adapted from
-[Jacob10383/kalico at ae3c05e](https://github.com/Jacob10383/kalico/tree/ae3c05e7449bfa6343ae26e9a7fe59dafed14350/config/k2)
-and [Grant's K2 Plus reference at 312bfb9](https://github.com/grant0013/K2-OpenKlipper/blob/312bfb9c77aaaba9506e52efb537242a7a254158/config/mainline_stage2_k2plus.cfg),
-with our upstream API adaptation and source inspection. This repository is
-GPLv3; source attribution is retained here. Macros in `macros/cfs-helpers.cfg`
-implement the required public helper interfaces for the CFS driver.
-
-## nginx and the default web interface
-
-Install `config/nginx/k2-unlocked.conf` into `/etc/nginx/http.d/` and the
-three `config/nginx/snippets/*.conf` files into `/etc/nginx/snippets/`.
-Remove Alpine's packaged `/etc/nginx/http.d/default.conf` from the assembled
-image so K2 Unlocked can own the default listener. Keep Alpine's main nginx
-configuration and its `http.d/*.conf` include.
-
-Install the built UI assets under `/usr/share/fluidd/` and
-`/usr/share/mainsail/`. Each directory must contain its own `index.html`.
-Port 4408 always serves Fluidd and 4409 always serves Mainsail.
-Port 80 uses `/run/k2-unlocked/web/current`.
-
-Store the default UI choice in the persistent text file
-`/mnt/UDISK/.k2-unlocked/system/platform/web-interface` with one word,
-`fluidd` or `mainsail`. Use Fluidd if no preference has been saved. On each boot,
-after persistent storage is available and before nginx starts, have the image's
-startup code create the runtime symlink. Reuse the same update when a user
-changes the default. For example, with a validated choice in `interface`:
-
-```sh
-case "$interface" in
-    fluidd|mainsail) ;;
-    *) exit 1 ;;
-esac
-web=/run/k2-unlocked/web
-target="/usr/share/$interface"
-test -r "$target/index.html" || exit 1
-mkdir -p "$web" || exit 1
-pending=$(mktemp -d "$web/.switch.XXXXXX") || exit 1
-if ln -s "$target" "$pending/current" &&
-   mv -Tf "$pending/current" "$web/current"; then
-    rmdir "$pending"
-else
-    rm -f "$pending/current"
-    rmdir "$pending"
-    exit 1
-fi
-```
-
-The symlink is recreated on every boot because `/run` is RAM-backed. A switch
-uses an atomic rename, and nginx picks it up on the next request without a
-reload. Run `nginx -t` before first start.
-
-Moonraker uses loopback port 7125. Camera HTTP and signaling use loopback port
-1984, with public paths such as `/webcam/stream.html?src=chamber` and
-`/webcam/api/frame.jpeg?src=chamber`. Configure the camera's WebRTC ICE address
-for reachable media on the LAN.
-
-For Creality Print, build the bridge with support for `lan.http_bind` and set
-`lan.bind` to the printer's LAN IPv4 address, `lan.http_bind` to
-`127.0.0.1`, and `lan.http_port` to `8081` in `bridge.json`. nginx proxies
-the bridge's identity, upload and thumbnail routes on port 80. Discovery,
-status WebSocket and optional camera signaling stay on the bridge's LAN bind.
-If the bridge is down, those reserved HTTP routes return a gateway error and
-the UI, Moonraker and camera routes are still available.
+- [Jacob's Kalico K2 Plus config](https://github.com/Jacob10383/kalico/tree/main/config/k2)
+  and [K2 Pro config](https://github.com/Jacob10383/kalico/tree/main/config/k2-pro).
+  Reviewed printer config blobs `ea6f082` and `fef3efa`.
+- [K2 OpenKlipper K2 config](https://github.com/grant0013/K2-OpenKlipper/blob/312bfb9c77aaaba9506e52efb537242a7a254158/config/mainline_stage2.cfg)
+  and [K2 Plus config](https://github.com/grant0013/K2-OpenKlipper/blob/312bfb9c77aaaba9506e52efb537242a7a254158/config/mainline_stage2_k2plus.cfg).
+- [Creality's published K2 Series Klipper configs](https://github.com/CrealityOfficial/K2_Series_Klipper/tree/bc0a52078ace1e4d82995e396b38457b9f441024/config).
