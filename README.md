@@ -80,3 +80,60 @@ and [Grant's K2 Plus reference at 312bfb9](https://github.com/grant0013/K2-OpenK
 with our upstream API adaptation and source inspection. This repository is
 GPLv3; source attribution is retained here. Macros in `macros/cfs-helpers.cfg`
 implement the required public helper interfaces for the CFS driver.
+
+## nginx and the default web interface
+
+Install `config/nginx/k2-unlocked.conf` into `/etc/nginx/http.d/` and the
+three `config/nginx/snippets/*.conf` files into `/etc/nginx/snippets/`.
+Remove Alpine's packaged `/etc/nginx/http.d/default.conf` from the assembled
+image so K2 Unlocked can own the default listener. Keep Alpine's main nginx
+configuration and its `http.d/*.conf` include.
+
+Install the built UI assets under `/usr/share/fluidd/` and
+`/usr/share/mainsail/`. Each directory must contain its own `index.html`.
+Port 4408 always serves Fluidd and 4409 always serves Mainsail.
+Port 80 uses `/run/k2-unlocked/web/current`.
+
+Store the default UI choice in the persistent text file
+`/mnt/UDISK/.k2-unlocked/system/platform/web-interface` with one word,
+`fluidd` or `mainsail`. Use Fluidd if no preference has been saved. On each boot,
+after persistent storage is available and before nginx starts, have the image's
+startup code create the runtime symlink. Reuse the same update when a user
+changes the default. For example, with a validated choice in `interface`:
+
+```sh
+case "$interface" in
+    fluidd|mainsail) ;;
+    *) exit 1 ;;
+esac
+web=/run/k2-unlocked/web
+target="/usr/share/$interface"
+test -r "$target/index.html" || exit 1
+mkdir -p "$web" || exit 1
+pending=$(mktemp -d "$web/.switch.XXXXXX") || exit 1
+if ln -s "$target" "$pending/current" &&
+   mv -Tf "$pending/current" "$web/current"; then
+    rmdir "$pending"
+else
+    rm -f "$pending/current"
+    rmdir "$pending"
+    exit 1
+fi
+```
+
+The symlink is recreated on every boot because `/run` is RAM-backed. A switch
+uses an atomic rename, and nginx picks it up on the next request without a
+reload. Run `nginx -t` before first start.
+
+Moonraker uses loopback port 7125. Camera HTTP and signaling use loopback port
+1984, with public paths such as `/webcam/stream.html?src=chamber` and
+`/webcam/api/frame.jpeg?src=chamber`. Configure the camera's WebRTC ICE address
+for reachable media on the LAN.
+
+For Creality Print, build the bridge with support for `lan.http_bind` and set
+`lan.bind` to the printer's LAN IPv4 address, `lan.http_bind` to
+`127.0.0.1`, and `lan.http_port` to `8081` in `bridge.json`. nginx proxies
+the bridge's identity, upload and thumbnail routes on port 80. Discovery,
+status WebSocket and optional camera signaling stay on the bridge's LAN bind.
+If the bridge is down, those reserved HTTP routes return a gateway error and
+the UI, Moonraker and camera routes are still available.
