@@ -1,10 +1,10 @@
 # K2 Unlocked Config agent instructions
 
-Follow the [main K2 Unlocked AGENTS.md](https://github.com/carmanspb/k2-unlocked/blob/main/AGENTS.md). Prefer the sibling checkout at `../k2-unlocked/AGENTS.md` after verifying its remote identifies `carmanspb/k2-unlocked`. Use GitHub if the local file is unavailable. Report when neither is accessible.
+This repository is part of K2 Unlocked. Follow the [main AGENTS.md](https://github.com/carmanspb/k2-unlocked/blob/main/AGENTS.md). Prefer `../k2-unlocked/AGENTS.md` after verifying the sibling's Git remote identifies `carmanspb/k2-unlocked`. Use GitHub if the local file is unavailable. Report when neither source is accessible.
 
 ## Config-specific rules
 
-- Keep reusable printer profiles and G-code macros here. Implement Python drivers in `k2-unlocked-klipper`. Preserve relative includes and check the profile and macro contracts against the matching Klipper revision.
-- Keep printer identity, calibration, `SAVE_CONFIG` blocks, and runtime state in machine-local configuration. See the [local configuration guide](README.md#layout-and-local-configuration).
-- Target `main` for standalone PRs and the dependency branch for stacked PRs.
-- For profile or macro changes, follow the [validation setup](README.md#validation). Run `python scripts/validate_profiles.py --klipper ../k2-unlocked-klipper` and `python -m unittest discover -s tests`. Report software results separately from printer qualification. Get task-specific authorization before live printer checks.
+- Keep reusable printer profiles and G-code macros here. Implement Python drivers in `k2-unlocked-klipper`. Preserve relative includes and check macro and configuration contracts against the matching Klipper revision.
+- Keep printer identity, measured calibration, `SAVE_CONFIG` blocks, and runtime state in local files outside tracked profiles. Follow the [local configuration guide](README.md#layout-and-local-configuration) for machine-specific overrides.
+- Verify `origin` identifies `carmanspb/k2-unlocked-config`. Target `main` for standalone PRs and the dependency branch for stacked PRs.
+- Check profile and macro compatibility against the matching Klipper checkout. Report software checks separately from printer qualification. Get task-specific authorization before live printer checks.
