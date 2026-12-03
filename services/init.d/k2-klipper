@@ -14,7 +14,8 @@ description="K2 Unlocked Klipper host"
 
 klipper_python="/usr/lib/k2-unlocked/venvs/klipper/bin/python"
 klipper_entry="/usr/lib/k2-unlocked/klipper/klippy/klippy.py"
-klipper_config="$klipper_data/config/printer.cfg"
+: "${klipper_config:=$klipper_data/config/printer/klipper/printer.cfg}"
+klipper_state_dir="$klipper_data/state"
 
 command="/usr/bin/taskset"
 command_args="-c $klipper_cpu $klipper_python $klipper_entry $klipper_config -l $klipper_logs/klippy.log -a $klipper_runtime/klippy.sock"
@@ -45,6 +46,18 @@ start_pre() {
     fi
 
     # Keep the Platform-managed parent directories root-owned.
+    if [ -L "$klipper_state_dir" ]; then
+        eerror "Klipper state directory must not be a symlink: $klipper_state_dir"
+        return 1
+    fi
+    checkpath --directory --mode 0700 --owner "$klipper_user" "$klipper_state_dir" || return 1
+
+    box_state="$klipper_state_dir/filament_box.json"
+    if [ -L "$box_state" ] || { [ -e "$box_state" ] && [ ! -f "$box_state" ]; }; then
+        eerror "Invalid CFS state file: $box_state"
+        return 1
+    fi
+
     mkdir -p "${klipper_runtime%/*}" "${klipper_logs%/*}" || return 1
     checkpath --directory --mode 0750 --owner "$klipper_user" "$klipper_runtime" || return 1
     checkpath --directory --mode 0750 --owner "$klipper_user" "$klipper_logs"
