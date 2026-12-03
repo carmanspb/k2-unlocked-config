@@ -11,11 +11,14 @@ thermal, CFS and accelerometer drivers in the Klipper fork.
 
 ## Layout and local configuration
 
-The editable defaults are grouped by component under `printer/`.
+The repository has two top-level directories for image assembly.
 
 | Repository path | Destination |
 | --- | --- |
 | `printer/` | `/etc/k2-unlocked/defaults/printer/` in the assembled image |
+| `services/init.d/` | `/etc/init.d/` |
+| `services/nginx/` | nginx site and snippet directories under `/etc/nginx/` |
+| `services/fluidd/config.json`, `services/mainsail/config.json` | The corresponding web root under `/var/www/` |
 
 New images provision editable settings under
 `/mnt/UDISK/.k2-unlocked/printer_data/config/printer/`.
