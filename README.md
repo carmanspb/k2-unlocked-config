@@ -23,6 +23,15 @@ includes `prtouch.cfg`, `cfs.cfg`, `macros.cfg`, and
 includes belong in the printer's copy of `printer-overrides.cfg`. Klipper
 stores its `SAVE_CONFIG` block in the active `printer.cfg`.
 
+Moonraker listens on TCP port 7125 for direct LAN and localhost access.
+During initial setup, it trusts IPv4 loopback and the private IPv4 ranges.
+Once a Moonraker user account exists, the default configuration requires
+login. For a narrower trust boundary, set `trusted_clients` to the printer's
+LAN subnet and localhost in the printer's live `moonraker.conf`. The CORS
+configuration also lets browser frontends on a trusted IP connect directly
+to port 7125. Moonraker uses the direct connection address for authorization.
+The bundled nginx sites apply the same LAN boundary at the proxy.
+
 | Model | Factory reference | Normal X / Y / Z max (mm) | Extended Y max (mm) |
 | --- | --- | --- | ---: |
 | K2 | F021 / CR0CN200400C10 | 262 / 262 / 270 | 296.5 |
@@ -96,7 +105,7 @@ with nozzle cooldown and homing, then waits for the bed, tilts Z where
 configured, meshes and heats the nozzle for printing. Ensure the nozzle is
 clean for contact probing. The slicer supplies tool selection and any purge
 or prime moves. `END_PRINT` turns off heaters and the part fan and clears the
-mesh. Pause, resume and cancel use native Klipper commands. This baseline
+mesh. The pause, resume and cancel macros expose the native Klipper commands to the web interfaces. This baseline
 workflow still needs hardware qualification before printing.
 
 ## Sources
