@@ -23,6 +23,12 @@ includes `prtouch.cfg`, `cfs.cfg`, `macros.cfg`, and
 includes belong in the printer's copy of `printer-overrides.cfg`. Klipper
 stores its `SAVE_CONFIG` block in the active `printer.cfg`.
 
+Moonraker listens on TCP port 7125 for direct LAN and localhost access.
+During initial setup, it trusts IPv4 loopback and the private IPv4 ranges.
+Once a Moonraker user account exists, the default configuration requires
+login. For a narrower trust boundary, set `trusted_clients` to the printer's
+LAN subnet and localhost in the printer's live `moonraker.conf`.
+
 | Model | Factory reference | Normal X / Y / Z max (mm) | Extended Y max (mm) |
 | --- | --- | --- | ---: |
 | K2 | F021 / CR0CN200400C10 | 262 / 262 / 270 | 296.5 |
