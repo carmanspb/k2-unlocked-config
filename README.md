@@ -31,6 +31,9 @@ New images provision editable settings under
 | Touchscreen | `touchscreen/native-screen.cfg` |
 | Creality Bridge | `creality-bridge/creality-bridge.json` |
 
+Platform installs the bundled `printer/creality-bridge/bridge.json` default
+as `printer/creality-bridge/creality-bridge.json` in the live config tree.
+
 The selected template from `printer/klipper/models/` becomes
 `klipper/printer.cfg`. It includes `prtouch.cfg`, `cfs.cfg`, `macros.cfg`,
 and `printer-overrides.cfg` in that order. Put local settings and optional
