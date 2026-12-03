@@ -29,7 +29,8 @@ Once a Moonraker user account exists, the default configuration requires
 login. For a narrower trust boundary, set `trusted_clients` to the printer's
 LAN subnet and localhost in the printer's live `moonraker.conf`. The CORS
 configuration also lets browser frontends on a trusted IP connect directly
-to port 7125.
+to port 7125. Moonraker uses the direct connection address for authorization.
+The bundled nginx sites apply the same LAN boundary at the proxy.
 
 | Model | Factory reference | Normal X / Y / Z max (mm) | Extended Y max (mm) |
 | --- | --- | --- | ---: |
