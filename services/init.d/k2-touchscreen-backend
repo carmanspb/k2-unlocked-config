@@ -21,9 +21,8 @@ respawn_period=60
 retry="TERM/10/KILL/2"
 
 depend() {
-    need localmount
-    use k2-storage
-    after k2-startup-checker k2-moonraker
+    need k2-application-settings
+    after k2-moonraker
 }
 
 start_pre() {
