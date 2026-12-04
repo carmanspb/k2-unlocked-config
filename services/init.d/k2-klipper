@@ -10,7 +10,7 @@ description="K2 Unlocked Klipper host"
 : "${klipper_user:=klipper:klipper}"
 : "${klipper_data:=/mnt/UDISK/.k2-unlocked/printer_data}"
 : "${klipper_runtime:=/run/k2-unlocked/klipper}"
-: "${klipper_logs:=/var/log/k2-unlocked/klipper}"
+: "${klipper_logs:=$klipper_data/logs/klipper}"
 
 klipper_python="/usr/lib/k2-unlocked/venvs/klipper/bin/python"
 klipper_entry="/usr/lib/k2-unlocked/klipper/klippy/klippy.py"
