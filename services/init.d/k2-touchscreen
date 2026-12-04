@@ -26,7 +26,7 @@ depend() {
 
 start_pre() {
     if [ ! -x "$command" ] || [ ! -r "$touchscreen_root/launch.py" ] ||
-        [ ! -x "$touchscreen_root/openklipper-screen" ] || [ ! -d "$touchscreen_root/assets" ] ||
+        [ ! -x "$touchscreen_root/k2-unlocked-screen" ] || [ ! -d "$touchscreen_root/assets" ] ||
         [ ! -s "$touchscreen_config" ]; then
         eerror "Touchscreen requires Python, its launcher, binary, assets and $touchscreen_config."
         return 1
