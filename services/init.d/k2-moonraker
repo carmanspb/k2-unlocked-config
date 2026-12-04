@@ -5,7 +5,7 @@ description="K2 Unlocked Moonraker API"
 # Optional overrides in /etc/conf.d/k2-moonraker. Keep paths space-free.
 : "${moonraker_data:=/mnt/UDISK/.k2-unlocked/printer_data}"
 : "${moonraker_runtime:=/run/k2-unlocked/moonraker}"
-: "${moonraker_logs:=/var/log/k2-unlocked/moonraker}"
+: "${moonraker_logs:=$moonraker_data/logs/moonraker}"
 : "${moonraker_python:=/usr/lib/k2-unlocked/venvs/moonraker/bin/python}"
 : "${moonraker_entry:=/usr/lib/k2-unlocked/moonraker/moonraker/moonraker.py}"
 : "${moonraker_config:=$moonraker_data/config/printer/moonraker/moonraker.conf}"

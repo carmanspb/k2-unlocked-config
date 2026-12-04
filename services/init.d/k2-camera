@@ -6,13 +6,13 @@ description="K2 Unlocked camera"
 : "${camera_cpu:=0}"
 : "${camera_binary:=/usr/lib/k2-unlocked/camera/k2-camera}"
 : "${camera_config:=/mnt/UDISK/.k2-unlocked/printer_data/config/printer/camera/camera.json}"
-: "${camera_logs:=/var/log/k2-unlocked/camera}"
 
 command="/usr/bin/taskset"
 command_args="-c $camera_cpu $camera_binary -c $camera_config"
 command_user="camera:camera"
-output_log="$camera_logs/camera.log"
-error_log="$output_log"
+# BusyBox syslog rotates the shared RAM-backed log.
+output_logger="/usr/bin/logger -t k2-camera"
+error_logger="$output_logger"
 umask="0027"
 supervisor="supervise-daemon"
 respawn_delay=5
@@ -21,7 +21,7 @@ respawn_period=60
 retry="TERM/10/KILL/2"
 
 depend() {
-    need k2-application-settings
+    need syslog k2-application-settings
     after net
 }
 
@@ -34,6 +34,4 @@ start_pre() {
         eerror "Camera requires taskset, $camera_binary and $camera_config."
         return 1
     fi
-    mkdir -p "${camera_logs%/*}" || return 1
-    checkpath --directory --mode 0750 --owner "$command_user" "$camera_logs"
 }
