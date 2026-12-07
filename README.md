@@ -12,7 +12,7 @@ thermal, CFS and accelerometer drivers in the Klipper fork.
 ## Layout and local configuration
 
 The `printer/` directory contains the printer defaults. Package Feed installs
-it at `/etc/k2-unlocked/defaults/printer/`. Application assets and OpenRC service
+it at `/etc/k2-unlocked/defaults/`. Application assets and OpenRC service
 definitions belong to their respective component repositories.
 
 New images provision editable settings under
