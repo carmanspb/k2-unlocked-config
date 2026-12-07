@@ -1,0 +1,14 @@
+name: Build component candidate payload
+description: Assemble the existing component payload without publishing a release
+inputs:
+  version:
+    description: Selected release tag
+    required: true
+runs:
+  using: composite
+  steps:
+  - name: Assemble printer configuration payload
+    run: |
+      mkdir -p release-assets
+      git archive --format=tar.gz HEAD printer LICENSE > release-assets/k2-unlocked-config.tar.gz
+    shell: bash
