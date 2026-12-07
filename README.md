@@ -11,14 +11,9 @@ thermal, CFS and accelerometer drivers in the Klipper fork.
 
 ## Layout and local configuration
 
-The repository has two top-level directories for image assembly.
-
-| Repository path | Destination |
-| --- | --- |
-| `printer/` | `/etc/k2-unlocked/defaults/printer/` in the assembled image |
-| `services/init.d/` | `/etc/init.d/` |
-| `services/nginx/` | nginx site and snippet directories under `/etc/nginx/` |
-| `services/fluidd/config.json`, `services/mainsail/config.json` | The corresponding web root under `/var/www/` |
+The `printer/` directory contains the printer defaults. Package Feed installs
+it at `/etc/k2-unlocked/defaults/`. Application assets and OpenRC service
+definitions belong to their respective component repositories.
 
 New images provision editable settings under
 `/mnt/UDISK/.k2-unlocked/printer_data/config/printer/`.
@@ -50,7 +45,7 @@ login. For a narrower trust boundary, set `trusted_clients` to the printer's
 LAN subnet and localhost in the live `printer/moonraker/moonraker.conf`. The CORS
 configuration also lets browser frontends on a trusted IP connect directly
 to port 7125. Moonraker uses the direct connection address for authorization.
-The bundled nginx sites apply the same LAN boundary at the proxy.
+The distribution nginx sites apply the same LAN boundary at the proxy.
 
 | Model | Factory reference | Normal X / Y / Z max (mm) | Extended Y max (mm) |
 | --- | --- | --- | ---: |
