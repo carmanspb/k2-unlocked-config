@@ -19,7 +19,7 @@ runs:
       uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       with:
         repository: carmanspb/k2-unlocked-package-feed
-        ref: ad492d52bcbd45eae2b3511604d1023654824ae1
+        ref: 03ba30edacd704fb87739fc8d92962de4a820632
         path: .feed-validation
         persist-credentials: false
     - name: Validate configuration archive

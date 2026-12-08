@@ -2,13 +2,11 @@
 
 import configparser
 import io
-import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 import tarfile
-import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,7 +25,7 @@ class PayloadValidationTests(unittest.TestCase):
             output.add(ROOT / 'printer', arcname='printer')
             output.add(ROOT / 'LICENSE', arcname='LICENSE')
         builder = validate_payload.load(FEED / 'scripts/build_feed.py')
-        layout = tomllib.loads((FEED / 'config/package-layouts.toml').read_text())['packages']['k2-unlocked-config']
+        layout = validate_payload.printer_layout(FEED)
         self.payload = self.root / 'installed'
         builder.install_payload(archive, self.payload, layout)
         self.klipper = self.payload / 'etc/k2-unlocked/defaults/klipper'
@@ -62,10 +60,10 @@ class PayloadValidationTests(unittest.TestCase):
 
     def test_archive_rejects_service_definitions_scripts_and_executables(self):
         for name, content, mode in [
-            ('printer/camera/camera.service', b'[Service]\n', 0o644),
-            ('printer/moonraker/service.conf', b'[Unit]\n[Service]\n', 0o644),
+            ('printer/klipper/camera.service', b'[Service]\n', 0o644),
+            ('printer/klipper/service.cfg', b'[Unit]\n[Service]\n', 0o644),
             ('printer/klipper/start.cfg', b'#!/bin/sh\n', 0o644),
-            ('printer/touchscreen/native-screen.cfg', b'configuration', 0o755),
+            ('printer/klipper/native-screen.cfg', b'configuration', 0o755),
         ]:
             with self.subTest(name=name, mode=mode):
                 archive = self.root / 'invalid.tar.gz'
@@ -77,6 +75,17 @@ class PayloadValidationTests(unittest.TestCase):
                         stream.addfile(member, io.BytesIO(payload))
                 with self.assertRaisesRegex(ValueError, 'Non-configuration|service definition'):
                     validate_payload.validate_archive(archive)
+
+    def test_archive_rejects_application_defaults(self):
+        archive = self.root / 'application.tar.gz'
+        with tarfile.open(archive, 'w:gz') as stream:
+            for filename in ('LICENSE', 'printer/camera/camera.json'):
+                payload = b'{}'
+                member = tarfile.TarInfo(filename)
+                member.size = len(payload)
+                stream.addfile(member, io.BytesIO(payload))
+        with self.assertRaisesRegex(ValueError, 'Unexpected printer configuration location'):
+            validate_payload.validate_archive(archive)
 
     def test_archive_rejects_symlink_even_with_config_suffix(self):
         archive = self.root / 'invalid.tar.gz'
@@ -110,12 +119,11 @@ class PayloadValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'empty template'):
             validate_payload.validate_installed(self.payload)
 
-    def test_identity_is_not_baked_into_shared_defaults(self):
-        path = self.payload / 'etc/k2-unlocked/defaults/creality-bridge/creality-bridge.json'
-        data = json.loads(path.read_text())
-        data['printer']['mac'] = 'fixture-printer-identity'
-        path.write_text(json.dumps(data))
-        with self.assertRaisesRegex(ValueError, 'installation-specific'):
+    def test_application_defaults_are_not_config_payload(self):
+        path = self.payload / 'etc/k2-unlocked/defaults/camera/camera.json'
+        path.parent.mkdir(parents=True)
+        path.write_text('{}')
+        with self.assertRaisesRegex(ValueError, 'protected runtime'):
             validate_payload.validate_installed(self.payload)
 
 

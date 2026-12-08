@@ -6,8 +6,8 @@ The shared packaging action archives only `printer/` and `LICENSE`, then validat
 the archive and installs it into a temporary root using the pinned Package Feed
 layout. This packaging action runs during release preparation; PR tests use temporary fixtures. It checks both model
 profiles, relative includes, local override ordering, saved calibration markers,
-installation identity, protected runtime paths, and absence of services or executables. Regressions deliberately
-introduce invalid includes, calibration, overrides, identity, and APK state.
+protected runtime paths, and absence of application defaults, services, or executables. Regressions deliberately introduce invalid includes, calibration, overrides, and APK state.
+Camera, Moonraker, Touchscreen, and Creality Bridge ship their own defaults.
 No version is allocated and no release credentials are used.
 
 To run the same checks locally, check out the Feed commit pinned in

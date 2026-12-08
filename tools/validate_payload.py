@@ -2,7 +2,6 @@
 
 import argparse
 import importlib.util
-import json
 from pathlib import Path, PurePosixPath
 import re
 import sys
@@ -18,13 +17,7 @@ def load(path):
     return module
 
 
-CONFIG_SUFFIXES = {
-    'camera': '.json',
-    'creality-bridge': '.json',
-    'klipper': '.cfg',
-    'moonraker': '.conf',
-    'touchscreen': '.cfg',
-}
+CONFIG_SUFFIXES = {'klipper': '.cfg'}
 SERVICE_HEADER = re.compile(r'^\s*(?:#!|\[(?:Unit|Service|Install|Socket|Timer|Mount|Path)\])', re.M)
 
 
@@ -52,27 +45,34 @@ def validate_archive(archive):
             text = stream.extractfile(entry).read().decode('utf-8')
             if SERVICE_HEADER.search(text):
                 raise ValueError(f'OS service definition or executable script: {entry.name}')
-            if path.suffix == '.json':
-                json.loads(text)
     if 'LICENSE' not in seen:
         raise ValueError('Config archive must include its license')
+
+
+def printer_layout(feed):
+    """Use only printer mappings, including when validating against a pre-migration Feed pin."""
+    layout = tomllib.loads((feed / 'config/package-layouts.toml').read_text())['packages']['k2-unlocked-config']
+    return {'files': {source: target for source, target in layout['files'].items()
+                      if source == 'LICENSE' or source.startswith('printer/klipper/')},
+            'directories': {source: target for source, target in layout.get('directories', {}).items()
+                            if source.startswith('printer/klipper/')}}
 
 
 def validate(archive, feed):
     sys.path.insert(0, str(feed / 'scripts'))
     builder = load(feed / 'scripts/build_feed.py')
-    layouts = tomllib.loads((feed / 'config/package-layouts.toml').read_text())['packages']
+    layout = printer_layout(feed)
     validate_archive(archive)
     with tempfile.TemporaryDirectory() as directory:
         payload = Path(directory) / 'payload'
-        builder.install_payload(archive, payload, layouts['k2-unlocked-config'])
+        builder.install_payload(archive, payload, layout)
         validate_installed(payload)
-    print('Config-only archive layout, includes, local calibration, and identity checks passed')
+    print('Config-only archive layout, includes and local calibration checks passed')
 
 
 def validate_installed(payload):
     """Check destinations produced by the pinned Feed installation mapping."""
-    allowed = ('etc/k2-unlocked/defaults/', 'usr/share/licenses/k2-unlocked-config/')
+    allowed = ('etc/k2-unlocked/defaults/klipper/', 'usr/share/licenses/k2-unlocked-config/')
     for path in payload.rglob('*'):
         if path.is_file() and not path.relative_to(payload).as_posix().startswith(allowed):
             raise ValueError('Config payload would overwrite a protected runtime file')
@@ -91,12 +91,6 @@ def validate_installed(payload):
     if any(line.strip() and not line.lstrip().startswith('#')
            for line in (klipper / 'printer-overrides.cfg').read_text().splitlines()):
         raise ValueError('Tracked local overrides must remain an empty template')
-    bridge = json.loads((defaults / 'creality-bridge/creality-bridge.json').read_text())
-    if any(bridge['printer'].get(key) for key in ['mac', 'model', 'firmware_version']):
-        raise ValueError('Printer identity must remain installation-specific')
-    json.loads((defaults / 'camera/camera.json').read_text())
-    if not (defaults / 'moonraker/moonraker.conf').is_file() or not (defaults / 'touchscreen/native-screen.cfg').is_file():
-        raise ValueError('Missing application defaults')
 
 
 if __name__ == '__main__':
