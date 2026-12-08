@@ -1,0 +1,51 @@
+name: Validate printer configuration
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Check build inputs
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.inputs.outputs.build }}
+    steps:
+      - uses: carmanspb/k2-unlocked-package-feed/.github/actions/build-change-detector@5c0e696a7b6a7e9cf4770080d47a234e6af5cade
+        id: inputs
+  validate:
+    name: Validate configuration payload
+    needs: changes
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: needs.changes.outputs.build != 'false'
+        with:
+          persist-credentials: false
+      - name: Read the reviewed Feed installation layout
+        if: needs.changes.outputs.build != 'false'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: carmanspb/k2-unlocked-package-feed
+          ref: 6db4f74b1cdb4fdb073e4e8851df1df87567f452
+          path: .feed-validation
+          persist-credentials: false
+      - name: Assemble the actual source archive
+        if: needs.changes.outputs.build != 'false'
+        uses: ./.github/actions/prepare-candidate-payload
+        with:
+          version: validation-only
+      - name: Validate archive and protected configuration contracts
+        if: needs.changes.outputs.build != 'false'
+        run: |
+          python3 -B tools/validate_payload.py --feed .feed-validation \
+            --archive release-assets/k2-unlocked-config.tar.gz
+          python3 -B -m unittest discover -s tools/tests -q
