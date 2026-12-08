@@ -1,0 +1,27 @@
+# Validate the Config payload
+
+The read-only PR workflow runs on every target branch. Documentation-only
+changes keep the `Validate configuration payload` check while skipping archive
+work. Unknown changes or detector failures run the full check.
+
+The workflow assembles the local payload action and installs it into a temporary
+root using the pinned Package Feed layout validator. It checks both model
+profiles, relative includes, local override ordering, saved calibration markers,
+installation identity, and protected runtime paths. Regressions deliberately
+introduce invalid includes, calibration, overrides, identity, and APK state.
+No version is allocated and no release credentials are used.
+
+To run the same checks locally, check out the Feed commit pinned in
+`.github/workflows/config-ci.yml`, then run:
+
+```sh
+mkdir -p release-assets
+git archive --format=tar.gz HEAD printer LICENSE > release-assets/k2-unlocked-config.tar.gz
+python3 -B tools/validate_payload.py --feed /path/to/k2-unlocked-package-feed \
+  --archive release-assets/k2-unlocked-config.tar.gz
+K2_FEED_CHECKOUT=/path/to/k2-unlocked-package-feed \
+  python3 -B -m unittest discover -s tools/tests -q
+```
+
+These software checks do not qualify model geometry, drivers, heaters, or
+calibration on a printer. Follow the model qualification guidance before printing.

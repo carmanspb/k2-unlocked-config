@@ -41,6 +41,17 @@
           }
         ]
       }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "required_status_checks": [
+          {
+            "context": "Validate configuration payload"
+          }
+        ],
+        "strict_required_status_checks_policy": false
+      }
     }
   ]
 }
