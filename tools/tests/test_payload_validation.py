@@ -1,10 +1,10 @@
 """Exercise protected printer state and installed profile contracts."""
 
+import configparser
 import io
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import tarfile
@@ -23,9 +23,9 @@ class PayloadValidationTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         archive = self.root / 'config.tar.gz'
-        with archive.open('wb') as output:
-            subprocess.run(['git', '-C', str(ROOT), 'archive', '--format=tar.gz', 'HEAD', 'printer', 'LICENSE'],
-                           stdout=output, check=True)
+        with tarfile.open(archive, 'w:gz') as output:
+            output.add(ROOT / 'printer', arcname='printer')
+            output.add(ROOT / 'LICENSE', arcname='LICENSE')
         builder = validate_payload.load(FEED / 'scripts/build_feed.py')
         layout = tomllib.loads((FEED / 'config/package-layouts.toml').read_text())['packages']['k2-unlocked-config']
         self.payload = self.root / 'installed'
@@ -35,6 +35,30 @@ class PayloadValidationTests(unittest.TestCase):
     def test_actual_profiles_pass_installed_layout_checks(self):
         validate_payload.validate_archive(self.root / 'config.tar.gz')
         validate_payload.validate_installed(self.payload)
+
+    def test_cartographer_profiles_install_and_inherit_model_reference(self):
+        shared = self.klipper / 'cartographer-macros.cfg'
+        self.assertTrue(shared.is_file())
+        for model in ['K2Plus', 'K2Pro']:
+            profile = self.klipper / ('cartographer-' + model + '.cfg')
+            local = configparser.ConfigParser(interpolation=None)
+            local.read(profile)
+            self.assertIn('include cartographer-macros.cfg', local.sections())
+            self.assertFalse(any(s.startswith('gcode_macro ') for s in local.sections()))
+            self.assertNotIn('zero_reference_position', local['bed_mesh'])
+            self.assertEqual(local['cartographer scan']['mesh_direction'], 'x')
+            self.assertEqual(local['cartographer scan']['mesh_path'], 'snake')
+            self.assertEqual(local['cartographer']['register_as_probe'].lower(), 'false')
+            self.assertIn('REPLACE_WITH_', local['mcu cartographer']['serial'])
+            self.assertNotIn('serial', local['cartographer'])
+            merged = configparser.ConfigParser(interpolation=None, strict=False)
+            merged.read(self.klipper / (model + '.cfg'))
+            reference = merged['bed_mesh']['zero_reference_position']
+            merged.read([profile, shared])
+            self.assertEqual(merged['bed_mesh']['zero_reference_position'], reference)
+            self.assertEqual(merged['gcode_macro BED_MESH_CALIBRATE']['rename_existing'],
+                             '_CARTOGRAPHER_MESH_BASE')
+        self.assertFalse((self.klipper / 'cartographer.cfg').exists())
 
     def test_archive_rejects_service_definitions_scripts_and_executables(self):
         for name, content, mode in [
