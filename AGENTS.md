@@ -5,7 +5,7 @@ This repository is part of K2 Unlocked. Follow the [main AGENTS.md](https://gith
 ## Config-specific rules
 
 - Keep reusable printer profiles and G-code macros here. Implement Python drivers in `k2-unlocked-klipper`. Preserve relative includes and check macro and configuration contracts against the matching Klipper revision.
-- Keep printer identity, measured calibration, `SAVE_CONFIG` blocks, and runtime state in local files outside tracked profiles. Follow the [local configuration guide](README.md#layout-and-local-configuration) for machine-specific overrides.
+- Keep printer identity, measured calibration, `SAVE_CONFIG` blocks, and runtime state in local files outside tracked profiles. Follow the [local configuration guide](docs/cartographer.md#layout-and-local-configuration) for machine-specific overrides.
 - Verify `origin` identifies `carmanspb/k2-unlocked-config`. Target `develop` for standalone PRs and the dependency branch for stacked PRs.
 - Check profile and macro compatibility against the matching Klipper checkout. Report software checks separately from printer qualification. Get task-specific authorization before live printer checks.
 
