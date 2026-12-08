@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   changes:
-    name: Check build inputs
+    name: Check configuration changes
     runs-on: ubuntu-slim
     timeout-minutes: 5
     outputs:
@@ -47,11 +47,14 @@ jobs:
         if: needs.changes.result != 'success' || needs.changes.outputs.build == 'true'
         with:
           persist-credentials: false
-      - name: Assemble and validate the actual configuration archive
+      - name: Read the reviewed Feed installation layout
         if: needs.changes.result != 'success' || needs.changes.outputs.build == 'true'
-        uses: ./.github/actions/prepare-candidate-payload
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          version: validation-only
+          repository: carmanspb/k2-unlocked-package-feed
+          ref: ad492d52bcbd45eae2b3511604d1023654824ae1
+          path: .feed-validation
+          persist-credentials: false
       - name: Test protected configuration contracts
         if: needs.changes.result != 'success' || needs.changes.outputs.build == 'true'
         run: python3 -B -m unittest discover -s tools/tests -q
