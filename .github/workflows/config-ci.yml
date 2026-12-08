@@ -1,0 +1,57 @@
+name: Validate printer configuration
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: config-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Check build inputs
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.inputs.outputs.build }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: carmanspb/k2-unlocked-package-feed/.github/actions/build-changes@ad492d52bcbd45eae2b3511604d1023654824ae1
+        id: inputs
+        with:
+          ignored-paths: |
+            .github/workflows/*
+            .github/rulesets/*
+            .github/ISSUE_TEMPLATE/*
+            .github/CODEOWNERS
+            .github/pull_request_template.md
+            release-metadata.json
+
+  validate:
+    name: Validate configuration payload
+    needs: changes
+    if: always() && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        if: needs.changes.result != 'success' || needs.changes.outputs.build == 'true'
+        with:
+          persist-credentials: false
+      - name: Assemble and validate the actual configuration archive
+        if: needs.changes.result != 'success' || needs.changes.outputs.build == 'true'
+        uses: ./.github/actions/prepare-candidate-payload
+        with:
+          version: validation-only
+      - name: Test protected configuration contracts
+        if: needs.changes.result != 'success' || needs.changes.outputs.build == 'true'
+        run: python3 -B -m unittest discover -s tools/tests -q
