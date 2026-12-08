@@ -1,0 +1,131 @@
+"""Exercise protected printer state and installed profile contracts."""
+
+import configparser
+import io
+import os
+from pathlib import Path
+import sys
+import tempfile
+import tarfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+FEED = Path(os.environ.get('K2_FEED_CHECKOUT', ROOT / '.feed-validation'))
+sys.path.insert(0, str(ROOT / 'tools'))
+import validate_payload
+
+
+class PayloadValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        archive = self.root / 'config.tar.gz'
+        with tarfile.open(archive, 'w:gz') as output:
+            output.add(ROOT / 'printer', arcname='printer')
+            output.add(ROOT / 'LICENSE', arcname='LICENSE')
+        builder = validate_payload.load(FEED / 'scripts/build_feed.py')
+        layout = validate_payload.printer_layout(FEED)
+        self.payload = self.root / 'installed'
+        builder.install_payload(archive, self.payload, layout)
+        self.klipper = self.payload / 'etc/k2-unlocked/defaults/klipper'
+
+    def test_actual_profiles_pass_installed_layout_checks(self):
+        validate_payload.validate_archive(self.root / 'config.tar.gz')
+        validate_payload.validate_installed(self.payload)
+
+    def test_cartographer_profiles_install_and_inherit_model_reference(self):
+        shared = self.klipper / 'cartographer-macros.cfg'
+        self.assertTrue(shared.is_file())
+        for model in ['K2Plus', 'K2Pro']:
+            profile = self.klipper / ('cartographer-' + model + '.cfg')
+            local = configparser.ConfigParser(interpolation=None)
+            local.read(profile)
+            self.assertIn('include cartographer-macros.cfg', local.sections())
+            self.assertFalse(any(s.startswith('gcode_macro ') for s in local.sections()))
+            self.assertNotIn('zero_reference_position', local['bed_mesh'])
+            self.assertEqual(local['cartographer scan']['mesh_direction'], 'x')
+            self.assertEqual(local['cartographer scan']['mesh_path'], 'snake')
+            self.assertEqual(local['cartographer']['register_as_probe'].lower(), 'false')
+            self.assertIn('REPLACE_WITH_', local['mcu cartographer']['serial'])
+            self.assertNotIn('serial', local['cartographer'])
+            merged = configparser.ConfigParser(interpolation=None, strict=False)
+            merged.read(self.klipper / (model + '.cfg'))
+            reference = merged['bed_mesh']['zero_reference_position']
+            merged.read([profile, shared])
+            self.assertEqual(merged['bed_mesh']['zero_reference_position'], reference)
+            self.assertEqual(merged['gcode_macro BED_MESH_CALIBRATE']['rename_existing'],
+                             '_CARTOGRAPHER_MESH_BASE')
+        self.assertFalse((self.klipper / 'cartographer.cfg').exists())
+
+    def test_archive_rejects_service_definitions_scripts_and_executables(self):
+        for name, content, mode in [
+            ('printer/klipper/camera.service', b'[Service]\n', 0o644),
+            ('printer/klipper/service.cfg', b'[Unit]\n[Service]\n', 0o644),
+            ('printer/klipper/start.cfg', b'#!/bin/sh\n', 0o644),
+            ('printer/klipper/native-screen.cfg', b'configuration', 0o755),
+        ]:
+            with self.subTest(name=name, mode=mode):
+                archive = self.root / 'invalid.tar.gz'
+                with tarfile.open(archive, 'w:gz') as stream:
+                    for filename, payload, permissions in [('LICENSE', b'license', 0o644), (name, content, mode)]:
+                        member = tarfile.TarInfo(filename)
+                        member.size = len(payload)
+                        member.mode = permissions
+                        stream.addfile(member, io.BytesIO(payload))
+                with self.assertRaisesRegex(ValueError, 'Non-configuration|service definition'):
+                    validate_payload.validate_archive(archive)
+
+    def test_archive_rejects_application_defaults(self):
+        archive = self.root / 'application.tar.gz'
+        with tarfile.open(archive, 'w:gz') as stream:
+            for filename in ('LICENSE', 'printer/camera/camera.json'):
+                payload = b'{}'
+                member = tarfile.TarInfo(filename)
+                member.size = len(payload)
+                stream.addfile(member, io.BytesIO(payload))
+        with self.assertRaisesRegex(ValueError, 'Unexpected printer configuration location'):
+            validate_payload.validate_archive(archive)
+
+    def test_archive_rejects_symlink_even_with_config_suffix(self):
+        archive = self.root / 'invalid.tar.gz'
+        with tarfile.open(archive, 'w:gz') as stream:
+            link = tarfile.TarInfo('printer/klipper/link.cfg')
+            link.type = tarfile.SYMTYPE
+            link.linkname = 'elsewhere'
+            stream.addfile(link)
+        with self.assertRaisesRegex(ValueError, 'Non-configuration'):
+            validate_payload.validate_archive(archive)
+
+    def test_runtime_database_is_protected(self):
+        path = self.payload / 'etc/apk/world'
+        path.parent.mkdir(parents=True)
+        path.write_text('unexpected package state')
+        with self.assertRaisesRegex(ValueError, 'protected runtime'):
+            validate_payload.validate_installed(self.payload)
+
+    def test_model_include_must_resolve_after_installation(self):
+        (self.klipper / 'prtouch.cfg').unlink()
+        with self.assertRaisesRegex(ValueError, 'includes do not resolve'):
+            validate_payload.validate_installed(self.payload)
+
+    def test_saved_calibration_and_active_overrides_are_rejected(self):
+        profile = self.klipper / 'K2Plus.cfg'
+        profile.write_text(profile.read_text() + '\n#*# [bed_mesh default]\n#*# points = 0.1\n')
+        with self.assertRaisesRegex(ValueError, 'calibration must remain local'):
+            validate_payload.validate_installed(self.payload)
+        profile.write_text(profile.read_text().split('\n#*#')[0])
+        (self.klipper / 'printer-overrides.cfg').write_text('[mcu]\nserial: installation-specific\n')
+        with self.assertRaisesRegex(ValueError, 'empty template'):
+            validate_payload.validate_installed(self.payload)
+
+    def test_application_defaults_are_not_config_payload(self):
+        path = self.payload / 'etc/k2-unlocked/defaults/camera/camera.json'
+        path.parent.mkdir(parents=True)
+        path.write_text('{}')
+        with self.assertRaisesRegex(ValueError, 'protected runtime'):
+            validate_payload.validate_installed(self.payload)
+
+
+if __name__ == '__main__':
+    unittest.main()

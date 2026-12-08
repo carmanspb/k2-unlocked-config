@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
 cartographer-macros.cfg
+!/printer/klipper/cartographer-macros.cfg
 machine-local.cfg
 filament_box.json

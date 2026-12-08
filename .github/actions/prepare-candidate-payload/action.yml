@@ -1,0 +1,27 @@
+name: Assemble printer configuration candidate
+description: Package and validate printer configuration files without compiling or publishing
+inputs:
+  version:
+    description: Selected release tag
+    required: true
+  package-version:
+    description: Numeric package version
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Assemble printer configuration payload
+      shell: bash
+      run: |
+        mkdir -p release-assets
+        git archive --format=tar.gz HEAD printer LICENSE > release-assets/k2-unlocked-config.tar.gz
+    - name: Read the reviewed Feed installation layout
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      with:
+        repository: carmanspb/k2-unlocked-package-feed
+        ref: 03ba30edacd704fb87739fc8d92962de4a820632
+        path: .feed-validation
+        persist-credentials: false
+    - name: Validate configuration archive
+      shell: bash
+      run: python3 -B tools/validate_payload.py --feed .feed-validation --archive release-assets/k2-unlocked-config.tar.gz
