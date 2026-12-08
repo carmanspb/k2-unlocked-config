@@ -52,7 +52,7 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: carmanspb/k2-unlocked-package-feed
-          ref: 08c7d52d835d5da9e3f6e7f6299a6ff160f5bd98
+          ref: 03ba30edacd704fb87739fc8d92962de4a820632
           path: .feed-validation
           persist-credentials: false
       - name: Test protected configuration contracts
