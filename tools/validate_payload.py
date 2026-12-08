@@ -34,6 +34,7 @@ def validate(archive, feed):
 
 
 def validate_installed(payload):
+    """Check destinations produced by the pinned Feed installation mapping."""
     allowed = ('etc/k2-unlocked/defaults/', 'usr/share/licenses/k2-unlocked-config/')
     for path in payload.rglob('*'):
         if path.is_file() and not path.relative_to(payload).as_posix().startswith(allowed):

@@ -17,7 +17,7 @@ jobs:
     outputs:
       build: ${{ steps.inputs.outputs.build }}
     steps:
-      - uses: carmanspb/k2-unlocked-package-feed/.github/actions/build-change-detector@5c0e696a7b6a7e9cf4770080d47a234e6af5cade
+      - uses: carmanspb/k2-unlocked-package-feed/.github/actions/build-changes@5c0e696a7b6a7e9cf4770080d47a234e6af5cade
         id: inputs
   validate:
     name: Validate configuration payload
