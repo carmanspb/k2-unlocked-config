@@ -1,12 +1,10 @@
 # Validate the Config payload
 
-The read-only PR workflow runs on every target branch. Documentation-only
-changes keep the `Validate configuration payload` check while skipping archive
-work. Unknown changes or detector failures run the full check.
+The read-only PR workflow runs configuration contract tests when relevant files change. Documentation-only changes keep the `Validate configuration payload` check without running the tests. PR checks do not prepare release assets.
 
 The shared packaging action archives only `printer/` and `LICENSE`, then validates
 the archive and installs it into a temporary root using the pinned Package Feed
-layout. The same validation runs during release preparation. It checks both model
+layout. This packaging action runs during release preparation; PR tests use temporary fixtures. It checks both model
 profiles, relative includes, local override ordering, saved calibration markers,
 installation identity, protected runtime paths, and absence of services or executables. Regressions deliberately
 introduce invalid includes, calibration, overrides, identity, and APK state.
