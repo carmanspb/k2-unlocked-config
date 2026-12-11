@@ -47,7 +47,7 @@ class PayloadValidationTests(unittest.TestCase):
             self.assertEqual(local['cartographer scan']['mesh_direction'], 'x')
             self.assertEqual(local['cartographer scan']['mesh_path'], 'snake')
             self.assertEqual(local['cartographer']['register_as_probe'].lower(), 'false')
-            self.assertIn('REPLACE_WITH_', local['mcu cartographer']['serial'])
+            self.assertEqual(local['mcu cartographer']['serial'], '/dev/k2-cartographer')
             self.assertNotIn('serial', local['cartographer'])
             merged = configparser.ConfigParser(interpolation=None, strict=False)
             merged.read(self.klipper / (model + '.cfg'))
