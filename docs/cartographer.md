@@ -24,10 +24,11 @@ together to provide this mapping.
 
 The base model profile includes `printer-overrides.cfg` last. Enable scanning
 there with `[include cartographer.cfg]`. Then edit the installed
-`cartographer.cfg` using its numbered setup comments:
+`cartographer.cfg` using its setup comments:
 
-1. Replace the serial placeholder with the probe's persistent
-   `/dev/serial/by-id/` path.
+1. The supplied USB profile uses `/dev/k2-cartographer`, created by the
+   K2 Unlocked Alpine image for one connected Cartographer probe. If using
+   CAN, replace `serial:` with the probe's `canbus_uuid:` instead.
 2. Set `x_offset` and `y_offset` to the coil center minus the nozzle center.
    The supplied mount preset is X0/Y−21 mm; left and front are negative.
 3. Keep the X-direction snake path or adjust its turn allowance as described
@@ -35,8 +36,12 @@ there with `[include cartographer.cfg]`. Then edit the installed
 4. Edit `mesh_min` and `mesh_max` in this same file for your mount and usable
    plate area. Do not change the native PRTouch bounds in the base printer file.
 
-Keep actual probe identifiers, mount measurements, and saved calibration in
+Keep mount measurements and saved calibration in
 the installed printer-local files, outside the tracked default profiles.
+Existing installed `cartographer.cfg` files retain their current serial setting;
+owners can change only that line to `/dev/k2-cartographer` after updating the
+Platform image. To roll back to an older image, restore the probe's full
+`/dev/serial/by-id/` path in the installed configuration.
 
 ### Calculate mesh bounds and turn clearance
 
