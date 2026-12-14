@@ -36,6 +36,9 @@ def printer(model, homed='xyz', cartographer=False):
         'k2_print_warmup': {'max_chamber_target': 60},
         'heater_bed': {'max_temp': 120},
         'extruder': {'min_extrude_temp': 170, 'max_temp': 300},
+        'box': {'pause_retract_length': 2,
+                'pause_retract_speed': 1800,
+                'pause_standby_temperature': 150},
     }
     if model == 'plus':
         settings['z_tilt'] = {}
@@ -44,9 +47,13 @@ def printer(model, homed='xyz', cartographer=False):
     return {
         'configfile': {'settings': settings},
         'toolhead': {'homed_axes': homed},
-        'extruder': {'temperature': 25, 'target': 0},
+        'extruder': {'temperature': 25, 'target': 0,
+                     'can_extrude': False},
         'virtual_sdcard': {'file_path': ''},
         'cartographer': {'mcu': {'data_error': None}},
+        'pause_resume': {'is_paused': False},
+        'print_stats': {'state': 'printing'},
+        'fan': {'speed': .5},
     }
 
 
@@ -79,7 +86,8 @@ class MacroRenderingTests(unittest.TestCase):
                                       printer(model, cartographer=scanner),
                                       params)
                     self.assertEqual(commands.count('PREPARE_Z'), 1)
-                    self.assertLess(commands.index('PRINT_WARMUP BED_TEMP=70.0 CHAMBER_TEMP=45.0'),
+                    warmup = 'PRINT_WARMUP BED_TEMP=70.0 CHAMBER_TEMP=45.0'
+                    self.assertLess(commands.index(warmup),
                                     commands.index('PREPARE_Z'))
                     mesh = ('BED_MESH_CALIBRATE Z_PREPARED=1' if scanner
                             else 'BED_MESH_CALIBRATE')
@@ -99,6 +107,45 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertEqual(prepared,
                          ['_CARTOGRAPHER_NOZZLE_PREPARE_SCAN',
                           '_CARTOGRAPHER_MESH_BASE'])
+
+    def test_stateful_macros_use_automatic_restoration(self):
+        cases = [('macros.cfg', 'PAUSE'),
+                 ('macros.cfg', 'PARK'),
+                 ('cfs.cfg', '_RETRACT_WIPE'),
+                 ('cartographer-macros.cfg',
+                  '_CARTOGRAPHER_NOZZLE_PREPARE_SCAN'),
+                 ('cartographer-macros.cfg',
+                  'CARTOGRAPHER_NOZZLE_CALIBRATE')]
+        for path, name in cases:
+            with self.subTest(name=name):
+                config = configparser.RawConfigParser(strict=False)
+                config.read(ROOT / path)
+                section = config['gcode_macro ' + name]
+                self.assertTrue(section.getboolean('preserve_gcode_state'))
+                self.assertNotIn('SAVE_GCODE_STATE', section['gcode'])
+                self.assertNotIn('RESTORE_GCODE_STATE', section['gcode'])
+
+    def test_pause_and_cancel_keep_cleanup_order(self):
+        device = printer('plus')
+        device['extruder'].update(can_extrude=True, target=220)
+        paused = render('macros.cfg', 'PAUSE', device)
+        self.assertLess(paused.index('PAUSE_BASE'),
+                        paused.index('G1 E-2 F1800'))
+        self.assertLess(paused.index('G1 E-2 F1800'),
+                        paused.index('PARK'))
+        canceled = render('macros.cfg', 'CANCEL_PRINT', device)
+        self.assertEqual(canceled,
+                         ['CANCEL_PRINT_BASE', 'PRINT_CLEANUP', 'PARK'])
+
+    def test_runout_wipe_retracts_only_when_requested(self):
+        device = printer('pro')
+        device['extruder']['can_extrude'] = True
+        no_retract = render('cfs.cfg', '_RETRACT_WIPE', device,
+                            {'RETRACT': '0'})
+        retract = render('cfs.cfg', '_RETRACT_WIPE', device,
+                         {'RETRACT': '5'})
+        self.assertNotIn('G1 E-0.0 F1800', no_retract)
+        self.assertEqual(retract[-2:], ['G1 E-5.0 F1800', 'NOZZLE_CLEAN'])
 
 
 if __name__ == '__main__':
