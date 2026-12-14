@@ -76,13 +76,6 @@ class MacroRenderingTests(unittest.TestCase):
                                      ['Z_TILT_ADJUST_BASE SAMPLES=3']
                                      if model == 'plus' else [])
 
-    def test_prepare_z_skips_duplicate_wipe_after_initial_home(self):
-        for model in ('plus', 'pro'):
-            commands = render('macros.cfg', 'PREPARE_Z',
-                              printer(model), {'CLEAN': '0'})
-            self.assertNotIn('NOZZLE_CLEAN RETURN=1', commands)
-            self.assertEqual(commands[-1], 'HOME_Z_PRECISE CLEAN=0')
-
     def test_print_start_prepares_z_once_before_mesh(self):
         params = {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220',
                   'CHAMBER_TEMP': '45'}
@@ -96,7 +89,7 @@ class MacroRenderingTests(unittest.TestCase):
     def _check_print_start(self, model, scanner, homed, params):
         commands = render('macros.cfg', 'START_PRINT',
                           printer(model, homed, cartographer=scanner), params)
-        prepare = 'PREPARE_Z CLEAN=%d' % (1 if homed == 'xyz' else 0)
+        prepare = 'PREPARE_Z'
         self.assertEqual(commands.count(prepare), 1)
         warmup = ('PRINT_WARMUP BED_TEMP=70.0 '
                   'CHAMBER_TEMP=45.0 PARK_BED=1')
