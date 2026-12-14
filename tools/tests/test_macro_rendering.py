@@ -160,6 +160,5 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertNotIn('G1 E-0.0 F1800', no_retract)
         self.assertEqual(retract[-2:], ['G1 E-5.0 F1800', 'NOZZLE_CLEAN'])
 
-
 if __name__ == '__main__':
     unittest.main()
