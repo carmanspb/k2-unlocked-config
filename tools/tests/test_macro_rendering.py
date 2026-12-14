@@ -100,6 +100,19 @@ class MacroRenderingTests(unittest.TestCase):
                          ['_CARTOGRAPHER_NOZZLE_PREPARE_SCAN',
                           '_CARTOGRAPHER_MESH_BASE'])
 
+    def test_park_lifts_in_gcode_coordinates_with_z_offset(self):
+        device = printer('plus')
+        device['box'] = {}
+        device['toolhead'].update(
+            position={'z': 344}, axis_maximum={'z': 350})
+        device['gcode_move'] = {'gcode_position': {'z': 342}}
+        device['configfile']['settings']['box'] = {
+            'service_park_lift': 5, 'service_park_z_speed': 600}
+        commands = render('macros.cfg', 'PARK', device)
+        self.assertIn('G1 Z347 F600', commands)
+        self.assertLess(commands.index('G90'),
+                        commands.index('BOX_GO_TO_WASTEBIN'))
+
 
 if __name__ == '__main__':
     unittest.main()
