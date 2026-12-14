@@ -76,23 +76,39 @@ class MacroRenderingTests(unittest.TestCase):
                                      ['Z_TILT_ADJUST_BASE SAMPLES=3']
                                      if model == 'plus' else [])
 
+    def test_prepare_z_skips_duplicate_wipe_after_initial_home(self):
+        for model in ('plus', 'pro'):
+            commands = render('macros.cfg', 'PREPARE_Z',
+                              printer(model), {'CLEAN': '0'})
+            self.assertNotIn('NOZZLE_CLEAN RETURN=1', commands)
+            self.assertEqual(commands[-1], 'HOME_Z_PRECISE CLEAN=0')
+
     def test_print_start_prepares_z_once_before_mesh(self):
         params = {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220',
                   'CHAMBER_TEMP': '45'}
         for model in ('plus', 'pro'):
             for scanner in (False, True):
-                with self.subTest(model=model, scanner=scanner):
-                    commands = render('macros.cfg', 'START_PRINT',
-                                      printer(model, cartographer=scanner),
-                                      params)
-                    self.assertEqual(commands.count('PREPARE_Z'), 1)
-                    warmup = 'PRINT_WARMUP BED_TEMP=70.0 CHAMBER_TEMP=45.0'
-                    self.assertLess(commands.index(warmup),
-                                    commands.index('PREPARE_Z'))
-                    mesh = ('BED_MESH_CALIBRATE Z_PREPARED=1' if scanner
-                            else 'BED_MESH_CALIBRATE')
-                    self.assertEqual(commands[commands.index('PREPARE_Z') + 1],
-                                     mesh)
+                for homed in ('xy', 'xyz'):
+                    with self.subTest(model=model, scanner=scanner,
+                                      homed=homed):
+                        self._check_print_start(model, scanner, homed, params)
+
+    def _check_print_start(self, model, scanner, homed, params):
+        commands = render('macros.cfg', 'START_PRINT',
+                          printer(model, homed, cartographer=scanner), params)
+        prepare = 'PREPARE_Z CLEAN=%d' % (1 if homed == 'xyz' else 0)
+        self.assertEqual(commands.count(prepare), 1)
+        warmup = ('PRINT_WARMUP BED_TEMP=70.0 '
+                  'CHAMBER_TEMP=45.0 PARK_BED=1')
+        self.assertLess(commands.index('HOME_IF_NEEDED AXIS=XY'),
+                        commands.index('TEMPERATURE_WAIT SENSOR=extruder '
+                                       'MAXIMUM=150'))
+        self.assertLess(commands.index('HOME_IF_NEEDED AXIS=Z'),
+                        commands.index(warmup))
+        self.assertLess(commands.index(warmup), commands.index(prepare))
+        mesh = ('BED_MESH_CALIBRATE Z_PREPARED=1' if scanner
+                else 'BED_MESH_CALIBRATE')
+        self.assertEqual(commands[commands.index(prepare) + 1], mesh)
 
     def test_scanner_prepares_standalone_z_only(self):
         device = printer('plus', cartographer=True)
