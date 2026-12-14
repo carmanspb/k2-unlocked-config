@@ -4,6 +4,7 @@ import configparser
 import io
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import tarfile
@@ -33,6 +34,20 @@ class PayloadValidationTests(unittest.TestCase):
     def test_actual_profiles_pass_installed_layout_checks(self):
         validate_payload.validate_archive(self.root / 'config.tar.gz')
         validate_payload.validate_installed(self.payload)
+
+    def test_macro_names_survive_klipper_command_parsing(self):
+        command_parts = re.compile(r'([A-Z_]+|[A-Z*])')
+        for path in self.klipper.glob('*.cfg'):
+            config = configparser.ConfigParser(interpolation=None,
+                                               strict=False)
+            config.read(path)
+            for section in config.sections():
+                if not section.startswith('gcode_macro '):
+                    continue
+                name = section.removeprefix('gcode_macro ').upper()
+                parsed = ''.join(command_parts.split(name)[:3]).strip()
+                with self.subTest(path=path.name, macro=name):
+                    self.assertEqual(parsed, name)
 
     def test_cartographer_profiles_install_and_inherit_model_reference(self):
         shared = self.klipper / 'cartographer-macros.cfg'
