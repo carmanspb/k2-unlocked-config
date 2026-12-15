@@ -33,6 +33,7 @@ def render(path, name, printer, params=None):
 def printer(model, homed='xyz', cartographer=False):
     settings = {
         'k2_homing_sequence': {'probe_max_temperature': 150},
+        'resonance_tester': {'probe_points': ((175., 175., 100.),)},
         'k2_print_warmup': {'max_chamber_target': 60},
         'heater_bed': {'max_temp': 120},
         'extruder': {'min_extrude_temp': 170, 'max_temp': 300},
@@ -58,6 +59,23 @@ def printer(model, homed='xyz', cartographer=False):
 
 
 class MacroRenderingTests(unittest.TestCase):
+    def test_input_shaping_lowers_bed_before_resonance_motion(self):
+        for model in ('plus', 'pro'):
+            with self.subTest(model=model):
+                device = printer(model)
+                device['print_stats']['state'] = 'standby'
+                commands = render('calibration.cfg', 'INPUT_SHAPING', device)
+                self.assertEqual(commands,
+                                 ['G90', 'G0 Z100.0 F600', 'SHAPER_CALIBRATE'])
+                config = configparser.RawConfigParser(strict=False)
+                config.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
+                point = config['resonance_tester']['probe_points'].split(',')
+                self.assertGreaterEqual(float(point[2]), 100.)
+                section = configparser.RawConfigParser(strict=False)
+                section.read(ROOT / 'calibration.cfg')
+                self.assertTrue(section['gcode_macro INPUT_SHAPING']
+                                .getboolean('preserve_gcode_state'))
+
     def test_shared_z_sequence_on_both_models(self):
         for model in ('plus', 'pro'):
             for homed in ('xy', 'xyz'):
