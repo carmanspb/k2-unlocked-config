@@ -24,6 +24,7 @@ def render(path, name, printer, params=None):
         'rawparams': '',
         'action_raise_error': lambda message: (_ for _ in ()).throw(
             ValueError(message)),
+        'action_respond_info': lambda message: 'INFO ' + message,
     }
     script = ENV.from_string(macro(path, name)).render(context)
     return [line.strip() for line in script.splitlines()
@@ -144,9 +145,71 @@ class MacroRenderingTests(unittest.TestCase):
         device['configfile']['settings']['box'] = {
             'service_park_lift': 5, 'service_park_z_speed': 600}
         commands = render('macros.cfg', 'PARK', device)
-        self.assertIn('G1 Z347 F600', commands)
+        self.assertIn('G1 Z347.0 F600', commands)
         self.assertLess(commands.index('G90'),
                         commands.index('BOX_GO_TO_WASTEBIN'))
+
+    def test_cancel_park_lowers_bed_without_xy_travel(self):
+        for model in ('plus', 'pro'):
+            with self.subTest(model=model):
+                device = printer(model)
+                device['box'] = {}
+                device['toolhead'].update(
+                    position={'z': 5}, axis_maximum={'z': 350})
+                device['gcode_move'] = {'gcode_position': {'z': 3}}
+                device['configfile']['settings']['box'] = {
+                    'service_park_lift': 5, 'service_park_z_speed': 600}
+                commands = render('macros.cfg', 'PARK', device,
+                                  {'LOCATION': 'HERE', 'MIN_Z': '100',
+                                   'LIFT': '10'})
+                self.assertEqual(commands, ['G90', 'G1 Z98.0 F600', 'M400'])
+
+    def test_cancel_park_does_not_move_with_unknown_z(self):
+        device = printer('plus', homed='xy')
+        commands = render('macros.cfg', 'PARK', device,
+                          {'LOCATION': 'HERE', 'MIN_Z': '100', 'LIFT': '10'})
+        self.assertEqual(commands, [])
+
+    def test_wastebin_park_refuses_insufficient_z_clearance(self):
+        device = printer('plus')
+        device['box'] = {}
+        device['toolhead'].update(
+            position={'z': 348}, axis_maximum={'z': 350})
+        device['gcode_move'] = {'gcode_position': {'z': 348}}
+        device['configfile']['settings']['box'] = {
+            'service_park_lift': 5, 'service_park_z_speed': 600}
+        commands = render('macros.cfg', 'PARK', device)
+        self.assertNotIn('BOX_GO_TO_WASTEBIN', commands)
+        self.assertIn('INFO Insufficient Z clearance to cross the bed',
+                      commands)
+
+    def test_print_end_parks_before_clearing_mesh(self):
+        device = printer('plus')
+        device['box'] = {'unload_after_print_enabled': False}
+        device['toolhead'].update(
+            position={'z': 10}, axis_maximum={'z': 350})
+        commands = render('macros.cfg', 'END_PRINT', device)
+        self.assertLess(commands.index('PARK MIN_Z=100 LIFT=10'),
+                        commands.index('PRINT_CLEANUP KEEP_NOZZLE_HOT=0'))
+
+    def test_manual_purge_requires_safe_wastebin_clearance(self):
+        device = printer('pro')
+        device['box'] = {}
+        device['print_stats']['state'] = 'standby'
+        device['extruder']['can_extrude'] = True
+        device['filament_switch_sensor filament_sensor'] = {
+            'filament_detected': True}
+        device['configfile']['settings']['box'] = {
+            'manual_purge_max_length': 100}
+        device['toolhead'].update(
+            position={'z': 5}, axis_maximum={'z': 300})
+        commands = render('macros.cfg', 'PURGE_FILAMENT', device)
+        self.assertEqual(commands[-2:],
+                         ['PARK MIN_Z=100 LIFT=10',
+                          'CFS_PURGE_AT_CHUTE LENGTH=25.0'])
+        device['toolhead']['position']['z'] = 295
+        with self.assertRaisesRegex(ValueError, 'Z clearance'):
+            render('macros.cfg', 'PURGE_FILAMENT', device)
 
     def test_stateful_macros_use_automatic_restoration(self):
         cases = [('macros.cfg', 'PAUSE'),
@@ -175,7 +238,9 @@ class MacroRenderingTests(unittest.TestCase):
                         paused.index('PARK'))
         canceled = render('macros.cfg', 'CANCEL_PRINT', device)
         self.assertEqual(canceled,
-                         ['CANCEL_PRINT_BASE', 'PRINT_CLEANUP', 'PARK'])
+                         ['CANCEL_PRINT_BASE', 'M400',
+                          'PARK LOCATION=HERE MIN_Z=100 LIFT=10',
+                          'PRINT_CLEANUP'])
 
     def test_runout_wipe_retracts_only_when_requested(self):
         device = printer('pro')
