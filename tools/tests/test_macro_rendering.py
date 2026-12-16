@@ -60,6 +60,14 @@ def printer(model, homed='xyz', cartographer=False):
 
 
 class MacroRenderingTests(unittest.TestCase):
+    def test_both_models_load_shared_print_watch(self):
+        for model in ('plus', 'pro'):
+            with self.subTest(model=model):
+                config = configparser.RawConfigParser(strict=False)
+                config.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
+                self.assertIn('print_watch', config)
+                self.assertNotIn('bed_inspection', config)
+
     def test_input_shaping_lowers_bed_before_resonance_motion(self):
         for model in ('plus', 'pro'):
             with self.subTest(model=model):
@@ -121,6 +129,9 @@ class MacroRenderingTests(unittest.TestCase):
         mesh = ('BED_MESH_CALIBRATE Z_PREPARED=1' if scanner
                 else 'BED_MESH_CALIBRATE')
         self.assertEqual(commands[commands.index(prepare) + 1], mesh)
+        self.assertEqual(commands[-1], 'PRINT_WATCH_START')
+        self.assertLess(commands.index('M109 S220.0'),
+                        commands.index('PRINT_WATCH_START'))
 
     def test_scanner_prepares_standalone_z_only(self):
         device = printer('plus', cartographer=True)
@@ -189,6 +200,10 @@ class MacroRenderingTests(unittest.TestCase):
         device['toolhead'].update(
             position={'z': 10}, axis_maximum={'z': 350})
         commands = render('macros.cfg', 'END_PRINT', device)
+        self.assertLess(commands.index('M400'),
+                        commands.index('PRINT_WATCH_END'))
+        self.assertLess(commands.index('PRINT_WATCH_END'),
+                        commands.index('PARK MIN_Z=100 LIFT=10'))
         self.assertLess(commands.index('PARK MIN_Z=100 LIFT=10'),
                         commands.index('PRINT_CLEANUP KEEP_NOZZLE_HOT=0'))
 
@@ -241,6 +256,15 @@ class MacroRenderingTests(unittest.TestCase):
                          ['CANCEL_PRINT_BASE', 'M400',
                           'PARK LOCATION=HERE MIN_Z=100 LIFT=10',
                           'PRINT_CLEANUP'])
+
+    def test_pause_parks_after_virtual_sd_was_gated(self):
+        device = printer('plus')
+        device['print_stats']['state'] = 'paused'
+        device['extruder'].update(can_extrude=True, target=220)
+        commands = render('macros.cfg', 'PAUSE', device)
+        self.assertLess(commands.index('PAUSE_BASE'),
+                        commands.index('G1 E-2 F1800'))
+        self.assertIn('PARK', commands)
 
     def test_runout_wipe_retracts_only_when_requested(self):
         device = printer('pro')
