@@ -1,0 +1,280 @@
+"""Render the installed macro scripts with Klipper's Jinja delimiters."""
+
+import configparser
+from pathlib import Path
+import unittest
+
+import jinja2
+
+
+ROOT = Path(__file__).resolve().parents[2] / 'printer/klipper'
+ENV = jinja2.Environment('{%', '%}', '{', '}')
+
+
+def macro(path, name):
+    config = configparser.RawConfigParser(strict=False)
+    config.read(ROOT / path)
+    return config['gcode_macro ' + name]['gcode']
+
+
+def render(path, name, printer, params=None):
+    context = {
+        'printer': printer,
+        'params': params or {},
+        'rawparams': '',
+        'action_raise_error': lambda message: (_ for _ in ()).throw(
+            ValueError(message)),
+        'action_respond_info': lambda message: 'INFO ' + message,
+    }
+    script = ENV.from_string(macro(path, name)).render(context)
+    return [line.strip() for line in script.splitlines()
+            if line.strip() and not line.lstrip().startswith('#')]
+
+
+def printer(model, homed='xyz', cartographer=False):
+    settings = {
+        'k2_homing_sequence': {'probe_max_temperature': 150},
+        'resonance_tester': {'probe_points': ((175., 175., 100.),)},
+        'k2_print_warmup': {'max_chamber_target': 60},
+        'heater_bed': {'max_temp': 120},
+        'extruder': {'min_extrude_temp': 170, 'max_temp': 300},
+        'box': {'pause_retract_length': 2,
+                'pause_retract_speed': 1800,
+                'pause_standby_temperature': 150},
+    }
+    if model == 'plus':
+        settings['z_tilt'] = {}
+    if cartographer:
+        settings['cartographer'] = {}
+    return {
+        'configfile': {'settings': settings},
+        'toolhead': {'homed_axes': homed},
+        'extruder': {'temperature': 25, 'target': 0,
+                     'can_extrude': False},
+        'virtual_sdcard': {'file_path': ''},
+        'cartographer': {'mcu': {'data_error': None}},
+        'pause_resume': {'is_paused': False},
+        'print_stats': {'state': 'printing'},
+        'fan': {'speed': .5},
+    }
+
+
+class MacroRenderingTests(unittest.TestCase):
+    def test_both_models_load_shared_print_watch(self):
+        for model in ('plus', 'pro'):
+            with self.subTest(model=model):
+                config = configparser.RawConfigParser(strict=False)
+                config.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
+                self.assertIn('print_watch', config)
+                self.assertNotIn('bed_inspection', config)
+
+    def test_input_shaping_lowers_bed_before_resonance_motion(self):
+        for model in ('plus', 'pro'):
+            with self.subTest(model=model):
+                device = printer(model)
+                device['print_stats']['state'] = 'standby'
+                commands = render('calibration.cfg', 'INPUT_SHAPING', device)
+                self.assertEqual(commands,
+                                 ['G90', 'G0 Z100.0 F600', 'SHAPER_CALIBRATE'])
+                config = configparser.RawConfigParser(strict=False)
+                config.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
+                point = config['resonance_tester']['probe_points'].split(',')
+                self.assertGreaterEqual(float(point[2]), 100.)
+                section = configparser.RawConfigParser(strict=False)
+                section.read(ROOT / 'calibration.cfg')
+                self.assertTrue(section['gcode_macro INPUT_SHAPING']
+                                .getboolean('preserve_gcode_state'))
+
+    def test_shared_z_sequence_on_both_models(self):
+        for model in ('plus', 'pro'):
+            for homed in ('xy', 'xyz'):
+                with self.subTest(model=model, homed=homed):
+                    commands = render('macros.cfg', 'PREPARE_Z',
+                                      printer(model, homed))
+                    self.assertEqual(commands[:2],
+                                     ['BED_MESH_CLEAR',
+                                      'HOME_IF_NEEDED AXIS=XYZ'])
+                    self.assertEqual(commands[-1], 'HOME_Z_PRECISE CLEAN=0')
+                    self.assertEqual(commands.count('NOZZLE_CLEAN RETURN=1'),
+                                     1 if homed == 'xyz' else 0)
+                    tilt = [command for command in commands
+                            if command.startswith('Z_TILT_ADJUST_BASE')]
+                    self.assertEqual(tilt,
+                                     ['Z_TILT_ADJUST_BASE SAMPLES=3']
+                                     if model == 'plus' else [])
+
+    def test_print_start_prepares_z_once_before_mesh(self):
+        params = {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220',
+                  'CHAMBER_TEMP': '45'}
+        for model in ('plus', 'pro'):
+            for scanner in (False, True):
+                for homed in ('xy', 'xyz'):
+                    with self.subTest(model=model, scanner=scanner,
+                                      homed=homed):
+                        self._check_print_start(model, scanner, homed, params)
+
+    def _check_print_start(self, model, scanner, homed, params):
+        commands = render('macros.cfg', 'START_PRINT',
+                          printer(model, homed, cartographer=scanner), params)
+        prepare = 'PREPARE_Z'
+        self.assertEqual(commands.count(prepare), 1)
+        warmup = ('PRINT_WARMUP BED_TEMP=70.0 '
+                  'CHAMBER_TEMP=45.0 PARK_BED=1')
+        self.assertLess(commands.index('HOME_IF_NEEDED AXIS=XY'),
+                        commands.index('TEMPERATURE_WAIT SENSOR=extruder '
+                                       'MAXIMUM=150'))
+        self.assertLess(commands.index('HOME_IF_NEEDED AXIS=Z'),
+                        commands.index(warmup))
+        self.assertLess(commands.index(warmup), commands.index(prepare))
+        mesh = ('BED_MESH_CALIBRATE Z_PREPARED=1' if scanner
+                else 'BED_MESH_CALIBRATE')
+        self.assertEqual(commands[commands.index(prepare) + 1], mesh)
+        self.assertEqual(commands[-1], 'PRINT_WATCH_START')
+        self.assertLess(commands.index('M109 S220.0'),
+                        commands.index('PRINT_WATCH_START'))
+
+    def test_scanner_prepares_standalone_z_only(self):
+        device = printer('plus', cartographer=True)
+        standalone = render('cartographer-macros.cfg',
+                            'BED_MESH_CALIBRATE', device)
+        prepared = render('cartographer-macros.cfg',
+                          'BED_MESH_CALIBRATE', device,
+                          {'Z_PREPARED': '1'})
+        self.assertEqual(standalone,
+                         ['PREPARE_Z', '_CARTOGRAPHER_NOZZLE_PREPARE_SCAN',
+                          '_CARTOGRAPHER_MESH_BASE'])
+        self.assertEqual(prepared,
+                         ['_CARTOGRAPHER_NOZZLE_PREPARE_SCAN',
+                          '_CARTOGRAPHER_MESH_BASE'])
+
+    def test_park_lifts_in_gcode_coordinates_with_z_offset(self):
+        device = printer('plus')
+        device['box'] = {}
+        device['toolhead'].update(
+            position={'z': 344}, axis_maximum={'z': 350})
+        device['gcode_move'] = {'gcode_position': {'z': 342}}
+        device['configfile']['settings']['box'] = {
+            'service_park_lift': 5, 'service_park_z_speed': 600}
+        commands = render('macros.cfg', 'PARK', device)
+        self.assertIn('G1 Z347.0 F600', commands)
+        self.assertLess(commands.index('G90'),
+                        commands.index('BOX_GO_TO_WASTEBIN'))
+
+    def test_cancel_park_lowers_bed_without_xy_travel(self):
+        for model in ('plus', 'pro'):
+            with self.subTest(model=model):
+                device = printer(model)
+                device['box'] = {}
+                device['toolhead'].update(
+                    position={'z': 5}, axis_maximum={'z': 350})
+                device['gcode_move'] = {'gcode_position': {'z': 3}}
+                device['configfile']['settings']['box'] = {
+                    'service_park_lift': 5, 'service_park_z_speed': 600}
+                commands = render('macros.cfg', 'PARK', device,
+                                  {'LOCATION': 'HERE', 'MIN_Z': '100',
+                                   'LIFT': '10'})
+                self.assertEqual(commands, ['G90', 'G1 Z98.0 F600', 'M400'])
+
+    def test_cancel_park_does_not_move_with_unknown_z(self):
+        device = printer('plus', homed='xy')
+        commands = render('macros.cfg', 'PARK', device,
+                          {'LOCATION': 'HERE', 'MIN_Z': '100', 'LIFT': '10'})
+        self.assertEqual(commands, [])
+
+    def test_wastebin_park_refuses_insufficient_z_clearance(self):
+        device = printer('plus')
+        device['box'] = {}
+        device['toolhead'].update(
+            position={'z': 348}, axis_maximum={'z': 350})
+        device['gcode_move'] = {'gcode_position': {'z': 348}}
+        device['configfile']['settings']['box'] = {
+            'service_park_lift': 5, 'service_park_z_speed': 600}
+        commands = render('macros.cfg', 'PARK', device)
+        self.assertNotIn('BOX_GO_TO_WASTEBIN', commands)
+        self.assertIn('INFO Insufficient Z clearance to cross the bed',
+                      commands)
+
+    def test_print_end_parks_before_clearing_mesh(self):
+        device = printer('plus')
+        device['box'] = {'unload_after_print_enabled': False}
+        device['toolhead'].update(
+            position={'z': 10}, axis_maximum={'z': 350})
+        commands = render('macros.cfg', 'END_PRINT', device)
+        self.assertLess(commands.index('M400'),
+                        commands.index('PRINT_WATCH_END'))
+        self.assertLess(commands.index('PRINT_WATCH_END'),
+                        commands.index('PARK MIN_Z=100 LIFT=10'))
+        self.assertLess(commands.index('PARK MIN_Z=100 LIFT=10'),
+                        commands.index('PRINT_CLEANUP KEEP_NOZZLE_HOT=0'))
+
+    def test_manual_purge_requires_safe_wastebin_clearance(self):
+        device = printer('pro')
+        device['box'] = {}
+        device['print_stats']['state'] = 'standby'
+        device['extruder']['can_extrude'] = True
+        device['filament_switch_sensor filament_sensor'] = {
+            'filament_detected': True}
+        device['configfile']['settings']['box'] = {
+            'manual_purge_max_length': 100}
+        device['toolhead'].update(
+            position={'z': 5}, axis_maximum={'z': 300})
+        commands = render('macros.cfg', 'PURGE_FILAMENT', device)
+        self.assertEqual(commands[-2:],
+                         ['PARK MIN_Z=100 LIFT=10',
+                          'CFS_PURGE_AT_CHUTE LENGTH=25.0'])
+        device['toolhead']['position']['z'] = 295
+        with self.assertRaisesRegex(ValueError, 'Z clearance'):
+            render('macros.cfg', 'PURGE_FILAMENT', device)
+
+    def test_stateful_macros_use_automatic_restoration(self):
+        cases = [('macros.cfg', 'PAUSE'),
+                 ('macros.cfg', 'PARK'),
+                 ('cfs.cfg', '_RETRACT_WIPE'),
+                 ('cartographer-macros.cfg',
+                  '_CARTOGRAPHER_NOZZLE_PREPARE_SCAN'),
+                 ('cartographer-macros.cfg',
+                  'CARTOGRAPHER_NOZZLE_CALIBRATE')]
+        for path, name in cases:
+            with self.subTest(name=name):
+                config = configparser.RawConfigParser(strict=False)
+                config.read(ROOT / path)
+                section = config['gcode_macro ' + name]
+                self.assertTrue(section.getboolean('preserve_gcode_state'))
+                self.assertNotIn('SAVE_GCODE_STATE', section['gcode'])
+                self.assertNotIn('RESTORE_GCODE_STATE', section['gcode'])
+
+    def test_pause_and_cancel_keep_cleanup_order(self):
+        device = printer('plus')
+        device['extruder'].update(can_extrude=True, target=220)
+        paused = render('macros.cfg', 'PAUSE', device)
+        self.assertLess(paused.index('PAUSE_BASE'),
+                        paused.index('G1 E-2 F1800'))
+        self.assertLess(paused.index('G1 E-2 F1800'),
+                        paused.index('PARK'))
+        canceled = render('macros.cfg', 'CANCEL_PRINT', device)
+        self.assertEqual(canceled,
+                         ['CANCEL_PRINT_BASE', 'M400',
+                          'PARK LOCATION=HERE MIN_Z=100 LIFT=10',
+                          'PRINT_CLEANUP'])
+
+    def test_pause_parks_after_virtual_sd_was_gated(self):
+        device = printer('plus')
+        device['print_stats']['state'] = 'paused'
+        device['extruder'].update(can_extrude=True, target=220)
+        commands = render('macros.cfg', 'PAUSE', device)
+        self.assertLess(commands.index('PAUSE_BASE'),
+                        commands.index('G1 E-2 F1800'))
+        self.assertIn('PARK', commands)
+
+    def test_runout_wipe_retracts_only_when_requested(self):
+        device = printer('pro')
+        device['extruder']['can_extrude'] = True
+        no_retract = render('cfs.cfg', '_RETRACT_WIPE', device,
+                            {'RETRACT': '0'})
+        retract = render('cfs.cfg', '_RETRACT_WIPE', device,
+                         {'RETRACT': '5'})
+        self.assertNotIn('G1 E-0.0 F1800', no_retract)
+        self.assertEqual(retract[-2:], ['G1 E-5.0 F1800', 'NOZZLE_CLEAN'])
+
+if __name__ == '__main__':
+    unittest.main()

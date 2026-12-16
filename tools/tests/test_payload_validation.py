@@ -4,6 +4,7 @@ import configparser
 import io
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import tarfile
@@ -33,6 +34,42 @@ class PayloadValidationTests(unittest.TestCase):
     def test_actual_profiles_pass_installed_layout_checks(self):
         validate_payload.validate_archive(self.root / 'config.tar.gz')
         validate_payload.validate_installed(self.payload)
+
+    def test_macro_names_survive_klipper_command_parsing(self):
+        command_parts = re.compile(r'([A-Z_]+|[A-Z*])')
+        for path in self.klipper.glob('*.cfg'):
+            config = configparser.ConfigParser(interpolation=None,
+                                               strict=False)
+            config.read(path)
+            for section in config.sections():
+                if not section.startswith('gcode_macro '):
+                    continue
+                name = section.removeprefix('gcode_macro ').upper()
+                parsed = ''.join(command_parts.split(name)[:3]).strip()
+                with self.subTest(path=path.name, macro=name):
+                    self.assertEqual(parsed, name)
+
+    def test_models_share_one_z_preparation_path(self):
+        shared = configparser.ConfigParser(interpolation=None, strict=False)
+        shared.read(ROOT / 'printer/klipper/macros.cfg')
+        prepare = shared['gcode_macro PREPARE_Z']['gcode']
+        start = shared['gcode_macro START_PRINT']['gcode']
+        self.assertIn('HOME_IF_NEEDED AXIS=XYZ', prepare)
+        self.assertIn('Z_TILT_ADJUST_BASE', prepare)
+        self.assertIn('HOME_Z_PRECISE CLEAN=0', prepare)
+        self.assertEqual(prepare.count('NOZZLE_CLEAN RETURN=1'), 1)
+        self.assertEqual(start.count('PREPARE_Z'), 1)
+        self.assertNotIn('NOZZLE_CLEAN', start)
+        for model in ('k2-plus', 'k2-pro'):
+            profile = configparser.ConfigParser(interpolation=None, strict=False)
+            profile.read(ROOT / ('printer/klipper/models/' + model + '.cfg'))
+            with self.subTest(model=model):
+                if model == 'k2-plus':
+                    self.assertIn(
+                        'PREPARE_Z TILT=1 {rawparams}',
+                        profile['gcode_macro Z_TILT_ADJUST']['gcode'])
+                else:
+                    self.assertNotIn('gcode_macro Z_TILT_ADJUST', profile)
 
     def test_cartographer_profiles_install_and_inherit_model_reference(self):
         shared = self.klipper / 'cartographer-macros.cfg'

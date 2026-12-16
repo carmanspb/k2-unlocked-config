@@ -72,6 +72,9 @@ not the midpoint of the scanner's inset mesh area. The Cartographer files do
 not redefine it.
 
 Leaving the Cartographer include disabled preserves native PRTouch mesh
-settings and does not load the scanner macros. Scanner meshing homes only
-missing axes with `HOME_IF_NEEDED`, then refreshes calibration from the nozzle
-reference. `METHOD=automatic` delegates to native PRTouch meshing.
+settings and does not load the scanner macros. A standalone scan calls shared
+`PREPARE_Z` to clean, align Z where available, and establish a fresh nozzle
+reference before scanner calibration. `START_PRINT` passes `Z_PREPARED=1` after
+it has already done that work, avoiding a second cleaning pass. The wrapper
+removes this argument before invoking Cartographer. `METHOD=automatic`
+delegates to native PRTouch meshing.
