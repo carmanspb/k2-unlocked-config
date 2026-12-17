@@ -63,6 +63,16 @@ class PayloadValidationTests(unittest.TestCase):
                 with self.subTest(path=path.name, macro=name):
                     self.assertEqual(parsed, name)
 
+    def test_models_share_probe_detector_settings(self):
+        def detector(model):
+            profile = configparser.ConfigParser(interpolation=None, strict=False)
+            profile.read(self.klipper / (model + '.cfg'))
+            probe = profile['prtouch']
+            return (float(probe['pres_ded_tkms']), probe['pres_tri_hold'],
+                    probe['pres_tri_fter'])
+
+        self.assertEqual(detector('K2Plus'), detector('K2Pro'))
+
     def test_models_share_one_z_preparation_path(self):
         shared = configparser.ConfigParser(interpolation=None, strict=False)
         shared.read(ROOT / 'printer/klipper/macros.cfg')
