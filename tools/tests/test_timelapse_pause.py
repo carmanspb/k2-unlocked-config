@@ -58,6 +58,35 @@ class TimelapsePauseTests(unittest.TestCase):
         finished = self.commands(self.wait)
         self.assertEqual(finished.count('RESUME_BASE'), 1)
         self.assertIn('VARIABLE=is_paused VALUE=False', finished)
+        self.assertIn('_TIMELAPSE_RESTORE', finished)
+
+    def test_takeover_retains_cleanup_until_manual_resume(self):
+        self.device['pause_resume']['is_paused'] = True
+        self.device['gcode_macro PAUSE'] = dict(nozzle_target=0, part_cooling=0)
+        self.tl.update(is_paused=True, takingframe=True, restore_pending=True)
+        self.assertNotIn('VARIABLE=restore_pending VALUE=False', self.commands('gcode_macro PAUSE'))
+        self.tl['is_paused'] = False
+        callback = self.commands(self.wait)
+        self.assertNotIn('VARIABLE=restore_pending VALUE=False', callback)
+        self.assertNotIn('RESUME_BASE', callback)
+        self.assertIn('VARIABLE=restore_pending VALUE=False', self.commands('gcode_macro CANCEL_PRINT'))
+        resume = self.commands('gcode_macro RESUME')
+        self.assertLess(resume.index('RESUME_BASE'), resume.index('_TIMELAPSE_RESTORE'))
+        helper = 'gcode_macro _TIMELAPSE_RESTORE'
+        self.assertEqual(self.commands(helper), '')
+        self.device['pause_resume']['is_paused'] = False
+        self.tl['restore'].update(retracted=True, e=123)
+        for hot in (True, False):
+            self.device['extruder']['can_extrude'] = hot
+            cleanup = self.commands(helper)
+            self.assertEqual('G0 E' in cleanup, hot)
+            self.assertIn('M82', cleanup)
+            self.assertIn('G92 E123', cleanup)
+            self.assertIn('VARIABLE=restore_pending VALUE=False', cleanup)
+        self.tl['restore']['absolute']['extrude'] = False
+        self.assertNotIn('M82', self.commands(helper))
+        self.tl['restore_pending'] = False
+        self.assertEqual(self.commands(helper), '')
 
     def test_operator_pause_cancels_automatic_resume(self):
         self.device['pause_resume']['is_paused'] = True
