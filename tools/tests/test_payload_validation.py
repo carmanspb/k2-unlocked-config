@@ -88,6 +88,7 @@ class PayloadValidationTests(unittest.TestCase):
                     probe['pres_tri_fter'])
 
         self.assertEqual(detector('K2Plus'), detector('K2Pro'))
+        self.assertEqual(detector('K2Plus')[0], 128.0)
 
     def test_models_share_one_z_preparation_path(self):
         shared = configparser.ConfigParser(interpolation=None, strict=False)
