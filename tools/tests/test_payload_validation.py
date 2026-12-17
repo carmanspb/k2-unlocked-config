@@ -16,6 +16,20 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import validate_payload
 
 
+class FeedRevisionTests(unittest.TestCase):
+    def test_release_uses_the_layout_validated_by_ci(self):
+        def feed_ref(path):
+            text = (ROOT / path).read_text()
+            refs = re.findall(
+                r'(?m)^ +repository: carmanspb/k2-unlocked-package-feed\n +ref: ([a-f0-9]{40})$',
+                text)
+            self.assertEqual(len(refs), 1, f'Expected one pinned Feed checkout in {path}')
+            return refs[0]
+
+        self.assertEqual(feed_ref('.github/actions/prepare-candidate-payload/action.yml'),
+                         feed_ref('.github/workflows/config-ci.yml'))
+
+
 class PayloadValidationTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
