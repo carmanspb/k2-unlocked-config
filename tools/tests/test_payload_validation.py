@@ -49,6 +49,22 @@ class PayloadValidationTests(unittest.TestCase):
         validate_payload.validate_archive(self.root / 'config.tar.gz')
         validate_payload.validate_installed(self.payload)
 
+    def test_stock_nozzle_curves_and_limits(self):
+        models = {
+            'K2Plus': (350, [(25, 260000), (220, 738), (350, 98)]),
+            'K2Pro': (300, [(25, 98633), (220, 377), (320, 73)]),
+        }
+        for model, (limit, points) in models.items():
+            with self.subTest(model=model):
+                profile = configparser.ConfigParser(interpolation=None, strict=False)
+                profile.read(self.klipper / (model + '.cfg'))
+                heater = profile['extruder']
+                sensor = profile['thermistor ' + heater['sensor_type']]
+                self.assertEqual(heater.getfloat('max_temp'), limit)
+                for i, (temperature, resistance) in enumerate(points, 1):
+                    self.assertEqual(sensor.getfloat(f'temperature{i}'), temperature)
+                    self.assertEqual(sensor.getfloat(f'resistance{i}'), resistance)
+
     def test_macro_names_survive_klipper_command_parsing(self):
         command_parts = re.compile(r'([A-Z_]+|[A-Z*])')
         for path in self.klipper.glob('*.cfg'):
