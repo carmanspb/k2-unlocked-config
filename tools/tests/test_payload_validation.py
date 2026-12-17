@@ -135,6 +135,17 @@ class PayloadValidationTests(unittest.TestCase):
                              '_CARTOGRAPHER_MESH_BASE')
         self.assertFalse((self.klipper / 'cartographer.cfg').exists())
 
+    def test_pro_motor_stalls_and_homing_endstops(self):
+        profile = configparser.ConfigParser(interpolation=None, strict=False)
+        profile.read(self.klipper / 'K2Pro.cfg')
+        for axis, step, stall, endstop in (('x', 'PB8', 'PB12', 'PB11'),
+                                           ('y', 'PB10', 'PB11', 'PB12')):
+            with self.subTest(axis=axis):
+                rail = profile['stepper_' + axis]
+                self.assertEqual(rail['step_pin'], step)
+                self.assertEqual(profile['motor_control'][f'motor_{axis}_stall'], stall)
+                self.assertEqual(rail['endstop_pin'], endstop)
+
     def test_archive_rejects_service_definitions_scripts_and_executables(self):
         for name, content, mode in [
             ('printer/klipper/camera.service', b'[Service]\n', 0o644),
