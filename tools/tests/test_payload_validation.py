@@ -85,6 +85,16 @@ class PayloadValidationTests(unittest.TestCase):
                 else:
                     self.assertNotIn('gcode_macro Z_TILT_ADJUST', profile)
 
+    def test_xy_homing_speed_and_retraction(self):
+        for model in ('K2Plus', 'K2Pro'):
+            profile = configparser.ConfigParser(interpolation=None, strict=False)
+            profile.read(self.klipper / (model + '.cfg'))
+            for axis in ('stepper_x', 'stepper_y'):
+                with self.subTest(model=model, axis=axis):
+                    self.assertEqual(profile.getfloat(axis, 'homing_speed'), 100)
+                    self.assertEqual(profile.getfloat(axis, 'homing_retract_dist'), 10)
+                    self.assertEqual(profile.getfloat(axis, 'second_homing_speed'), 50)
+
     def test_cartographer_profiles_install_and_inherit_model_reference(self):
         shared = self.klipper / 'cartographer-macros.cfg'
         self.assertTrue(shared.is_file())
