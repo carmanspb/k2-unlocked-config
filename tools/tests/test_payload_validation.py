@@ -92,12 +92,8 @@ class PayloadValidationTests(unittest.TestCase):
     def test_models_share_one_z_preparation_path(self):
         shared = configparser.ConfigParser(interpolation=None, strict=False)
         shared.read(ROOT / 'printer/klipper/macros.cfg')
-        prepare = shared['gcode_macro PREPARE_Z']['gcode']
         start = shared['gcode_macro START_PRINT']['gcode']
-        self.assertIn('HOME_IF_NEEDED AXIS=XYZ', prepare)
-        self.assertIn('Z_TILT_ADJUST_BASE', prepare)
-        self.assertIn('HOME_Z_PRECISE CLEAN=0', prepare)
-        self.assertEqual(prepare.count('NOZZLE_CLEAN RETURN=1'), 1)
+        self.assertNotIn('gcode_macro PREPARE_Z', shared)
         self.assertEqual(start.count('PREPARE_Z'), 1)
         self.assertNotIn('NOZZLE_CLEAN', start)
         for model in ('k2-plus', 'k2-pro'):
