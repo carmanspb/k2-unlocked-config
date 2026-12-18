@@ -104,6 +104,23 @@ class MacroRenderingTests(unittest.TestCase):
                 self.assertEqual(commands.count('PREPARE_Z'), 1)
         self.assertEqual(temperatures, [(140., 220.), (140., 220.)])
 
+    def test_standalone_z_tilt_passes_configured_bed_temperature(self):
+        path = 'models/k2-plus.cfg'
+        config = configparser.RawConfigParser(strict=False)
+        config.read(ROOT / path)
+        bed_temperature = config['gcode_macro Z_TILT_ADJUST'].getfloat(
+            'variable_bed_temperature')
+        self.assertEqual(bed_temperature, 40.)
+        template = ENV.from_string(macro(path, 'Z_TILT_ADJUST'))
+        for params, rawparams, expected in (
+            ({}, '', 'PREPARE_Z TILT=1 BED_TEMP=40.0'),
+            ({'BED_TEMP': '45'}, 'BED_TEMP=45', 'PREPARE_Z TILT=1 BED_TEMP=45'),
+        ):
+            with self.subTest(params=params):
+                self.assertEqual(template.render(
+                    params=params, rawparams=rawparams,
+                    bed_temperature=bed_temperature).strip(), expected)
+
     def test_print_start_prepares_z_once_before_mesh(self):
         params = {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220',
                   'CHAMBER_TEMP': '45'}
