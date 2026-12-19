@@ -21,7 +21,8 @@ def render(path, name, printer, params=None):
     context = {
         'printer': printer,
         'params': params or {},
-        'rawparams': '',
+        'rawparams': ' '.join(f'{key}={value}'
+                              for key, value in (params or {}).items()),
         'action_raise_error': lambda message: (_ for _ in ()).throw(
             ValueError(message)),
         'action_respond_info': lambda message: 'INFO ' + message,
@@ -160,10 +161,27 @@ class MacroRenderingTests(unittest.TestCase):
                           {'Z_PREPARED': '1'})
         self.assertEqual(standalone,
                          ['PREPARE_Z', '_CARTOGRAPHER_NOZZLE_PREPARE_SCAN',
-                          '_CARTOGRAPHER_MESH_BASE'])
+                          '_RUN_CARTOGRAPHER_MESH'])
         self.assertEqual(prepared,
                          ['_CARTOGRAPHER_NOZZLE_PREPARE_SCAN',
-                          '_CARTOGRAPHER_MESH_BASE'])
+                          '_RUN_CARTOGRAPHER_MESH'])
+
+    def test_scanner_forwards_settings_and_announces_measurement(self):
+        device = printer('plus', cartographer=True)
+        for method, verb in [('scan', 'Scanning'), ('tap', 'Measuring')]:
+            with self.subTest(method=method):
+                params = {'METHOD': method, 'PROFILE': 'test'}
+                expected_args = f'METHOD={method} PROFILE=test'
+                commands = render('cartographer-macros.cfg',
+                                  'BED_MESH_CALIBRATE', device,
+                                  dict(params, Z_PREPARED='1'))
+                self.assertEqual(commands[-1],
+                                 f'_RUN_CARTOGRAPHER_MESH {expected_args}')
+                self.assertEqual(
+                    render('cartographer-macros.cfg',
+                           '_RUN_CARTOGRAPHER_MESH', device, params),
+                    [f'INFO {verb} the bed surface to build the bed mesh.',
+                     f'_CARTOGRAPHER_MESH_BASE {expected_args}'])
 
     def test_park_lifts_in_gcode_coordinates_with_z_offset(self):
         device = printer('plus')
@@ -271,7 +289,7 @@ class MacroRenderingTests(unittest.TestCase):
                         paused.index('PARK'))
         canceled = render('macros.cfg', 'CANCEL_PRINT', device)
         self.assertEqual(canceled,
-                         ['CANCEL_PRINT_BASE', 'M400',
+                         ['INFO Canceling the print.', 'CANCEL_PRINT_BASE', 'M400',
                           'PARK LOCATION=HERE MIN_Z=100 LIFT=10',
                           'PRINT_CLEANUP'])
 
