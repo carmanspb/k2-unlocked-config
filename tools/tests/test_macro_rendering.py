@@ -86,22 +86,40 @@ class MacroRenderingTests(unittest.TestCase):
                                 .getboolean('preserve_gcode_state'))
 
     def test_shared_z_sequence_on_both_models(self):
+        temperatures = []
         for model in ('plus', 'pro'):
-            for homed in ('xy', 'xyz'):
-                with self.subTest(model=model, homed=homed):
-                    commands = render('macros.cfg', 'PREPARE_Z',
-                                      printer(model, homed))
-                    self.assertEqual(commands[:2],
-                                     ['BED_MESH_CLEAR',
-                                      'HOME_IF_NEEDED AXIS=XYZ'])
-                    self.assertEqual(commands[-1], 'HOME_Z_PRECISE CLEAN=0')
-                    self.assertEqual(commands.count('NOZZLE_CLEAN RETURN=1'),
-                                     1 if homed == 'xyz' else 0)
-                    tilt = [command for command in commands
-                            if command.startswith('Z_TILT_ADJUST_BASE')]
-                    self.assertEqual(tilt,
-                                     ['Z_TILT_ADJUST_BASE SAMPLES=3']
-                                     if model == 'plus' else [])
+            with self.subTest(model=model):
+                config = configparser.RawConfigParser(strict=False)
+                config.read(ROOT / 'macros.cfg')
+                self.assertNotIn('gcode_macro PREPARE_Z', config)
+                profile = configparser.RawConfigParser(strict=False)
+                profile.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
+                temperatures.append((
+                    profile['prtouch'].getfloat('touch_temperature'),
+                    profile['prtouch'].getfloat(
+                        'clean_fallback_temperature')))
+                commands = render('macros.cfg', 'START_PRINT',
+                                  printer(model),
+                                  {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
+                self.assertEqual(commands.count('PREPARE_Z'), 1)
+        self.assertEqual(temperatures, [(140., 220.), (140., 220.)])
+
+    def test_standalone_z_tilt_passes_configured_bed_temperature(self):
+        path = 'models/k2-plus.cfg'
+        config = configparser.RawConfigParser(strict=False)
+        config.read(ROOT / path)
+        bed_temperature = config['gcode_macro Z_TILT_ADJUST'].getfloat(
+            'variable_bed_temperature')
+        self.assertEqual(bed_temperature, 40.)
+        template = ENV.from_string(macro(path, 'Z_TILT_ADJUST'))
+        for params, rawparams, expected in (
+            ({}, '', 'PREPARE_Z TILT=1 BED_TEMP=40.0'),
+            ({'BED_TEMP': '45'}, 'BED_TEMP=45', 'PREPARE_Z TILT=1 BED_TEMP=45'),
+        ):
+            with self.subTest(params=params):
+                self.assertEqual(template.render(
+                    params=params, rawparams=rawparams,
+                    bed_temperature=bed_temperature).strip(), expected)
 
     def test_print_start_prepares_z_once_before_mesh(self):
         params = {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220',
