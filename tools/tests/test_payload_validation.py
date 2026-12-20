@@ -96,6 +96,7 @@ class PayloadValidationTests(unittest.TestCase):
         start = shared['gcode_macro START_PRINT']['gcode']
         self.assertNotIn('gcode_macro PREPARE_Z', shared)
         self.assertEqual(start.count('PREPARE_Z'), 1)
+        self.assertEqual(start.count('PREPARE_PRINT_Z BED_TEMP='), 1)
         self.assertNotIn('NOZZLE_CLEAN', start)
         for model in ('k2-plus', 'k2-pro'):
             profile = configparser.ConfigParser(interpolation=None, strict=False)
