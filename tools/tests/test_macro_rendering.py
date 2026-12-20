@@ -161,8 +161,9 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertEqual(commands[commands.index(warmup) + 1], 'PREPARE_Z')
 
     def _check_print_start(self, model, scanner, homed, params):
-        commands = render('macros.cfg', 'START_PRINT',
-                          printer(model, homed, cartographer=scanner), params)
+        device = printer(model, homed, cartographer=scanner)
+        device['box'] = {}
+        commands = render('macros.cfg', 'START_PRINT', device, params)
         prepare = 'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=45.0'
         self.assertEqual(commands.count(prepare), 1)
         self.assertFalse(any(line.startswith('PRINT_WARMUP')
@@ -175,6 +176,8 @@ class MacroRenderingTests(unittest.TestCase):
         mesh = ('BED_MESH_CALIBRATE Z_PREPARED=1' if scanner
                 else 'BED_MESH_CALIBRATE')
         self.assertEqual(commands[commands.index(prepare) + 1], mesh)
+        self.assertEqual(commands[commands.index(mesh) + 1:][:2],
+                         ['PARK', 'M109 S220.0'])
         self.assertEqual(commands[-1], 'PRINT_WATCH_START')
         self.assertLess(commands.index('M109 S220.0'),
                         commands.index('PRINT_WATCH_START'))
@@ -315,10 +318,37 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertLess(paused.index('G1 E-2 F1800'),
                         paused.index('PARK'))
         canceled = render('macros.cfg', 'CANCEL_PRINT', device)
-        self.assertEqual(canceled,
-                         ['INFO Canceling the print.', 'CANCEL_PRINT_BASE', 'M400',
-                          'PARK LOCATION=HERE MIN_Z=100 LIFT=10',
-                          'PRINT_CLEANUP'])
+        self.assertEqual(canceled, [
+            'INFO Canceling the print.', 'CANCEL_PRINT_BASE',
+            'TURN_OFF_HEATERS', 'M400', 'PRINT_CLEANUP',
+            '_PARK_AFTER_CANCEL SERVICE=1 RETRACT=1'])
+
+    def test_cancel_does_not_retract_twice_after_pause(self):
+        device = printer('plus')
+        device['print_stats']['state'] = 'paused'
+        device['pause_resume']['is_paused'] = True
+        commands = render('macros.cfg', 'CANCEL_PRINT', device)
+        self.assertEqual(commands[-1], '_PARK_AFTER_CANCEL SERVICE=1 RETRACT=0')
+
+    def test_cancel_retracts_and_wipes_only_with_hot_nozzle_and_clearance(self):
+        for model in ('plus', 'pro'):
+            for hot, homed, z in ((True, 'xyz', 20), (False, 'xyz', 20),
+                                  (True, 'xyz', 348), (True, 'xy', 20)):
+                with self.subTest(model=model, hot=hot, homed=homed, z=z):
+                    device = printer(model, homed)
+                    device['box'] = {}
+                    device['extruder']['can_extrude'] = hot
+                    device['toolhead'].update(
+                        position={'z': z}, axis_maximum={'z': 350})
+                    commands = render('macros.cfg', '_PARK_AFTER_CANCEL',
+                                      device, {'SERVICE': '1', 'RETRACT': '1'})
+                    self.assertEqual('G1 E-2 F1800' in commands, hot)
+                    clear = homed == 'xyz' and z <= 340
+                    park = ('PARK MIN_Z=100 LIFT=10' if clear
+                            else 'PARK LOCATION=HERE MIN_Z=100 LIFT=10')
+                    self.assertIn(park, commands)
+                    self.assertEqual('NOZZLE_CLEAN RETURN=0' in commands,
+                                     hot and clear)
 
     def test_pause_parks_after_virtual_sd_was_gated(self):
         device = printer('plus')
