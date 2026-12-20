@@ -90,6 +90,32 @@ class PayloadValidationTests(unittest.TestCase):
         self.assertEqual(detector('K2Plus'), detector('K2Pro'))
         self.assertEqual(detector('K2Plus')[0], 128.0)
 
+    def test_installed_auto_scrub_centers_and_reference_rows(self):
+        for model, centers in [('K2Plus', (198, 152)), ('K2Pro', (170, 130))]:
+            config = configparser.RawConfigParser(strict=False)
+            config.read(self.klipper / (model + '.cfg'))
+            probe = config['prtouch']
+            self.assertTrue(probe.getboolean('auto_scrub'))
+            zone = config['extended_zone_transform']
+            center = (probe.getfloat('scrub_x_start')
+                      + probe.getfloat('scrub_x_end')) / 2
+            width = 2 * float(probe['home_xy'].split(',')[0])
+            self.assertEqual((center, width - center), centers)
+            for x in centers:
+                self.assertTrue(zone.getfloat('safe_x_min') < x
+                                < zone.getfloat('safe_x_max'))
+            y = (probe.getfloat('scrub_y_min')
+                 + probe.getfloat('scrub_y_max')) / 2
+            self.assertLess(y, zone.getfloat('extended_y_max'))
+            for scanner in (False, True):
+                if scanner:
+                    config.read(self.klipper / ('cartographer-' + model + '.cfg'))
+                mesh = config['bed_mesh']
+                self.assertEqual(mesh['zero_reference_position'], probe['home_xy'])
+                near = float(mesh['mesh_max'].split(',')[1])
+                front = float(mesh['mesh_min'].split(',')[1])
+                self.assertTrue(front < 2 * near - y < near < width)
+
     def test_models_share_one_z_preparation_path(self):
         shared = configparser.ConfigParser(interpolation=None, strict=False)
         shared.read(ROOT / 'printer/klipper/macros.cfg')
