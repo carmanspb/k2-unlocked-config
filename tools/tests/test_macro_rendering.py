@@ -61,6 +61,24 @@ def printer(model, homed='xyz', cartographer=False):
 
 
 class MacroRenderingTests(unittest.TestCase):
+    def test_idle_timeout_preserves_paused_print(self):
+        for model in ('plus', 'pro'):
+            profile = configparser.RawConfigParser(strict=False)
+            profile.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
+            self.assertEqual(profile['idle_timeout']['gcode'],
+                             '_HANDLE_IDLE_TIMEOUT')
+            device = printer(model)
+            device['print_stats']['state'] = 'paused'
+            device['pause_resume']['is_paused'] = True
+            commands = render('macros.cfg', '_HANDLE_IDLE_TIMEOUT', device)
+            self.assertEqual([line for line in commands
+                              if not line.startswith('INFO ')], ['M104 S0'])
+
+            device['print_stats']['state'] = 'standby'
+            self.assertEqual(
+                render('macros.cfg', '_HANDLE_IDLE_TIMEOUT', device),
+                ['TURN_OFF_HEATERS', 'M84'])
+
     def test_both_models_load_shared_print_watch(self):
         for model in ('plus', 'pro'):
             with self.subTest(model=model):
