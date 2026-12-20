@@ -182,6 +182,38 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertLess(commands.index('M109 S220.0'),
                         commands.index('PRINT_WATCH_START'))
 
+    def test_auto_scrub_profiles_and_cartographer_reference(self):
+        for model, size, bounds, zone in (
+                ('plus', 350, (173, 223, 353, 356), (355, 400, 132, 230)),
+                ('pro', 300, (145, 195, 304.5, 307.5), (302, 331, 123, 210))):
+            profile = configparser.RawConfigParser(strict=False)
+            profile.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
+            probe = profile['prtouch']
+            self.assertTrue(probe.getboolean('auto_scrub'))
+            self.assertEqual(tuple(probe.getfloat('scrub_' + option)
+                                   for option in ('x_start', 'x_end',
+                                                  'y_min', 'y_max')), bounds)
+            route = profile['extended_zone_transform']
+            self.assertEqual(tuple(route.getfloat(option) for option in (
+                'standard_y_max', 'extended_y_max', 'safe_x_min',
+                'safe_x_max')), zone)
+            self.assertLess(size - bounds[1], zone[2])
+            device = printer(model, cartographer=True)
+            device['print_stats']['state'] = 'standby'
+            ref = size // 2
+            device['configfile']['settings']['bed_mesh'] = {
+                'zero_reference_position': (ref, ref), 'horizontal_move_z': 5}
+            commands = render('cartographer-macros.cfg',
+                              'CARTOGRAPHER_NOZZLE_CALIBRATE', device)
+            self.assertEqual(commands[commands.index('G28 X Y Z') + 1:-1], [
+                'G1 Z5 F600', f'G1 X{ref} Y{ref} F3000',
+                'HOME_Z_PRECISE CURRENT_XY=1 CLEAN=1 SCAN_REFERENCE=1',
+                'CARTOGRAPHER_SCAN_CALIBRATE METHOD=reference'])
+            self.assertEqual(render('cartographer-macros.cfg',
+                                    'BED_MESH_CALIBRATE', device,
+                                    {'METHOD': 'tap'}),
+                             ['_RUN_CARTOGRAPHER_MESH METHOD=tap'])
+
     def test_scanner_prepares_standalone_z_only(self):
         device = printer('plus', cartographer=True)
         standalone = render('cartographer-macros.cfg',
@@ -190,7 +222,8 @@ class MacroRenderingTests(unittest.TestCase):
                           'BED_MESH_CALIBRATE', device,
                           {'Z_PREPARED': '1'})
         self.assertEqual(standalone,
-                         ['PREPARE_Z', '_CARTOGRAPHER_NOZZLE_PREPARE_SCAN',
+                         ['PREPARE_Z SCAN_REFERENCE=1',
+                          '_CARTOGRAPHER_NOZZLE_PREPARE_SCAN',
                           '_RUN_CARTOGRAPHER_MESH'])
         self.assertEqual(prepared,
                          ['_CARTOGRAPHER_NOZZLE_PREPARE_SCAN',
