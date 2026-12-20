@@ -48,6 +48,7 @@ def printer(model, homed='xyz', cartographer=False):
     if cartographer:
         settings['cartographer'] = {}
     return {
+        'gcode': {'commands': {'PREPARE_PRINT_Z': {}}},
         'configfile': {'settings': settings},
         'toolhead': {'homed_axes': homed},
         'extruder': {'temperature': 25, 'target': 0,
@@ -61,6 +62,24 @@ def printer(model, homed='xyz', cartographer=False):
 
 
 class MacroRenderingTests(unittest.TestCase):
+    def test_idle_timeout_preserves_paused_print(self):
+        for model in ('plus', 'pro'):
+            profile = configparser.RawConfigParser(strict=False)
+            profile.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
+            self.assertEqual(profile['idle_timeout']['gcode'],
+                             '_HANDLE_IDLE_TIMEOUT')
+            device = printer(model)
+            device['print_stats']['state'] = 'paused'
+            device['pause_resume']['is_paused'] = True
+            commands = render('macros.cfg', '_HANDLE_IDLE_TIMEOUT', device)
+            self.assertEqual([line for line in commands
+                              if not line.startswith('INFO ')], ['M104 S0'])
+
+            device['print_stats']['state'] = 'standby'
+            self.assertEqual(
+                render('macros.cfg', '_HANDLE_IDLE_TIMEOUT', device),
+                ['TURN_OFF_HEATERS', 'M84'])
+
     def test_both_models_load_shared_print_watch(self):
         for model in ('plus', 'pro'):
             with self.subTest(model=model):
@@ -102,7 +121,8 @@ class MacroRenderingTests(unittest.TestCase):
                 commands = render('macros.cfg', 'START_PRINT',
                                   printer(model),
                                   {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
-                self.assertEqual(commands.count('PREPARE_Z'), 1)
+                self.assertEqual(commands.count(
+                    'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=0.0'), 1)
         self.assertEqual(temperatures, [(140., 220.), (140., 220.)])
 
     def test_standalone_z_tilt_passes_configured_bed_temperature(self):
@@ -132,20 +152,27 @@ class MacroRenderingTests(unittest.TestCase):
                                       homed=homed):
                         self._check_print_start(model, scanner, homed, params)
 
+    def test_print_start_with_older_klipper_waits_before_prepare_z(self):
+        device = printer('plus')
+        device['gcode']['commands'] = {}
+        commands = render('macros.cfg', 'START_PRINT', device,
+                          {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
+        warmup = 'PRINT_WARMUP BED_TEMP=70.0 CHAMBER_TEMP=0.0 PARK_BED=1'
+        self.assertEqual(commands[commands.index(warmup) + 1], 'PREPARE_Z')
+
     def _check_print_start(self, model, scanner, homed, params):
         device = printer(model, homed, cartographer=scanner)
         device['box'] = {}
         commands = render('macros.cfg', 'START_PRINT', device, params)
-        prepare = 'PREPARE_Z'
+        prepare = 'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=45.0'
         self.assertEqual(commands.count(prepare), 1)
-        warmup = ('PRINT_WARMUP BED_TEMP=70.0 '
-                  'CHAMBER_TEMP=45.0 PARK_BED=1')
+        self.assertFalse(any(line.startswith('PRINT_WARMUP')
+                             for line in commands))
         self.assertLess(commands.index('HOME_IF_NEEDED AXIS=XY'),
                         commands.index('TEMPERATURE_WAIT SENSOR=extruder '
                                        'MAXIMUM=150'))
         self.assertLess(commands.index('HOME_IF_NEEDED AXIS=Z'),
-                        commands.index(warmup))
-        self.assertLess(commands.index(warmup), commands.index(prepare))
+                        commands.index(prepare))
         mesh = ('BED_MESH_CALIBRATE Z_PREPARED=1' if scanner
                 else 'BED_MESH_CALIBRATE')
         self.assertEqual(commands[commands.index(prepare) + 1], mesh)
