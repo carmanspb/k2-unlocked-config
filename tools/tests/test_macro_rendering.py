@@ -293,18 +293,37 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertIn('INFO Insufficient Z clearance to cross the bed',
                       commands)
 
-    def test_print_end_parks_before_clearing_mesh(self):
+    def test_print_end_uses_shared_cleanup_for_both_models(self):
+        for model in ('plus', 'pro'):
+            device = printer(model)
+            device['box'] = {'unload_after_print_enabled': False}
+            device['toolhead'].update(
+                position={'z': 10}, axis_maximum={'z': 350})
+            self.assertEqual(render('macros.cfg', 'END_PRINT', device), [
+                'M400', 'PRINT_WATCH_END', 'PRINT_CLEANUP KEEP_NOZZLE_HOT=0',
+                '_PARK_AFTER_PRINT SERVICE=1 RETRACT=1'])
+
+    def test_print_end_defers_wipe_until_after_physical_unload(self):
         device = printer('plus')
-        device['box'] = {'unload_after_print_enabled': False}
         device['toolhead'].update(
             position={'z': 10}, axis_maximum={'z': 350})
+        device['box'] = {
+            'unload_after_print_enabled': True,
+            'loaded_slot': 1,
+            'slots': [{'index': 1, 'external': False},
+                      {'index': 16, 'external': True}],
+        }
+        self.assertEqual(render('macros.cfg', 'END_PRINT', device), [
+            'M400', 'PRINT_WATCH_END', 'PRINT_CLEANUP KEEP_NOZZLE_HOT=1',
+            '_PARK_AFTER_PRINT SERVICE=0 RETRACT=1', 'CFS_ARM_FINISH_UNLOAD'])
+        device['extruder']['can_extrude'] = True
+        self.assertEqual(render('macros.cfg', '_PARK_AFTER_PRINT', device,
+                                {'SERVICE': '0', 'RETRACT': '1'}), [
+            'M83', 'G1 E-3 F1800', 'PARK LOCATION=HERE MIN_Z=100 LIFT=10'])
+        device['box']['loaded_slot'] = 16
         commands = render('macros.cfg', 'END_PRINT', device)
-        self.assertLess(commands.index('M400'),
-                        commands.index('PRINT_WATCH_END'))
-        self.assertLess(commands.index('PRINT_WATCH_END'),
-                        commands.index('PARK MIN_Z=100 LIFT=10'))
-        self.assertLess(commands.index('PARK MIN_Z=100 LIFT=10'),
-                        commands.index('PRINT_CLEANUP KEEP_NOZZLE_HOT=0'))
+        self.assertEqual(commands[-1], '_PARK_AFTER_PRINT SERVICE=1 RETRACT=1')
+        self.assertNotIn('CFS_ARM_FINISH_UNLOAD', commands)
 
     def test_manual_purge_requires_safe_wastebin_clearance(self):
         device = printer('pro')
@@ -354,14 +373,14 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertEqual(canceled, [
             'INFO Canceling the print.', 'CANCEL_PRINT_BASE',
             'TURN_OFF_HEATERS', 'M400', 'PRINT_CLEANUP',
-            '_PARK_AFTER_CANCEL SERVICE=1 RETRACT=1'])
+            '_PARK_AFTER_PRINT SERVICE=1 RETRACT=1'])
 
     def test_cancel_does_not_retract_twice_after_pause(self):
         device = printer('plus')
         device['print_stats']['state'] = 'paused'
         device['pause_resume']['is_paused'] = True
         commands = render('macros.cfg', 'CANCEL_PRINT', device)
-        self.assertEqual(commands[-1], '_PARK_AFTER_CANCEL SERVICE=1 RETRACT=0')
+        self.assertEqual(commands[-1], '_PARK_AFTER_PRINT SERVICE=1 RETRACT=0')
 
     def test_cancel_retracts_and_wipes_only_with_hot_nozzle_and_clearance(self):
         for model in ('plus', 'pro'):
@@ -373,9 +392,9 @@ class MacroRenderingTests(unittest.TestCase):
                     device['extruder']['can_extrude'] = hot
                     device['toolhead'].update(
                         position={'z': z}, axis_maximum={'z': 350})
-                    commands = render('macros.cfg', '_PARK_AFTER_CANCEL',
+                    commands = render('macros.cfg', '_PARK_AFTER_PRINT',
                                       device, {'SERVICE': '1', 'RETRACT': '1'})
-                    self.assertEqual('G1 E-2 F1800' in commands, hot)
+                    self.assertEqual('G1 E-3 F1800' in commands, hot)
                     clear = homed == 'xyz' and z <= 340
                     park = ('PARK MIN_Z=100 LIFT=10' if clear
                             else 'PARK LOCATION=HERE MIN_Z=100 LIFT=10')
