@@ -92,7 +92,8 @@ class PayloadValidationTests(unittest.TestCase):
 
     def test_installed_auto_scrub_centers_and_reference_rows(self):
         for model, centers in [('K2Plus', (198, 152)), ('K2Pro', (170, 130))]:
-            config = configparser.RawConfigParser(strict=False)
+            config = configparser.RawConfigParser(
+                strict=False, inline_comment_prefixes=('#',))
             config.read(self.klipper / (model + '.cfg'))
             probe = config['prtouch']
             self.assertTrue(probe.getboolean('auto_scrub'))
@@ -150,7 +151,8 @@ class PayloadValidationTests(unittest.TestCase):
         self.assertTrue(shared.is_file())
         for model in ['K2Plus', 'K2Pro']:
             profile = self.klipper / ('cartographer-' + model + '.cfg')
-            local = configparser.ConfigParser(interpolation=None)
+            local = configparser.ConfigParser(
+                interpolation=None, inline_comment_prefixes=('#',))
             local.read(profile)
             self.assertIn('include cartographer-macros.cfg', local.sections())
             self.assertFalse(any(s.startswith('gcode_macro ') for s in local.sections()))
@@ -160,7 +162,8 @@ class PayloadValidationTests(unittest.TestCase):
             self.assertEqual(local['cartographer']['register_as_probe'].lower(), 'false')
             self.assertEqual(local['mcu cartographer']['serial'], '/dev/k2-cartographer')
             self.assertNotIn('serial', local['cartographer'])
-            merged = configparser.ConfigParser(interpolation=None, strict=False)
+            merged = configparser.ConfigParser(
+                interpolation=None, strict=False, inline_comment_prefixes=('#',))
             merged.read(self.klipper / (model + '.cfg'))
             reference = merged['bed_mesh']['zero_reference_position']
             merged.read([profile, shared])
