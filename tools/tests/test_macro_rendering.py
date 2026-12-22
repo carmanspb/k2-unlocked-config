@@ -76,9 +76,19 @@ class MacroRenderingTests(unittest.TestCase):
             self.assertEqual([line for line in commands
                               if not line.startswith('INFO ')], ['M104 S0'])
 
+            device['gcode']['commands']['REPORT_IDLE_TIMEOUT'] = {}
+            self.assertEqual(
+                render('macros.cfg', '_HANDLE_IDLE_TIMEOUT', device),
+                ['M104 S0', 'REPORT_IDLE_TIMEOUT ACTION=idle_paused'])
+
             device['print_stats']['state'] = 'standby'
             self.assertEqual(
                 render('macros.cfg', '_HANDLE_IDLE_TIMEOUT', device),
+                ['TURN_OFF_HEATERS', 'M84',
+                 'REPORT_IDLE_TIMEOUT ACTION=idle_shutdown'])
+            del device['gcode']['commands']['REPORT_IDLE_TIMEOUT']
+            self.assertEqual(
+                render('macros.cfg', '_HANDLE_IDLE_TIMEOUT', device)[:2],
                 ['TURN_OFF_HEATERS', 'M84'])
 
     def test_both_models_load_shared_print_watch(self):
@@ -172,7 +182,7 @@ class MacroRenderingTests(unittest.TestCase):
                              for line in commands))
         self.assertLess(commands.index('HOME_IF_NEEDED AXIS=XY'),
                         commands.index('TEMPERATURE_WAIT SENSOR=extruder '
-                                       'MAXIMUM=150'))
+                                       'MAXIMUM=150 ACTIVITY=cooling_nozzle_to_probe'))
         self.assertLess(commands.index('HOME_IF_NEEDED AXIS=Z'),
                         commands.index(prepare))
         mesh = ('BED_MESH_CALIBRATE Z_PREPARED=1' if scanner
