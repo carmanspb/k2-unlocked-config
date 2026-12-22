@@ -117,7 +117,6 @@ class MacroRenderingTests(unittest.TestCase):
                                 .getboolean('preserve_gcode_state'))
 
     def test_shared_z_sequence_on_both_models(self):
-        temperatures = []
         for model in ('plus', 'pro'):
             with self.subTest(model=model):
                 config = configparser.RawConfigParser(strict=False)
@@ -126,16 +125,15 @@ class MacroRenderingTests(unittest.TestCase):
                 profile = configparser.RawConfigParser(
                     strict=False, inline_comment_prefixes=('#',))
                 profile.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
-                temperatures.append((
-                    profile['prtouch'].getfloat('touch_temperature'),
-                    profile['prtouch'].getfloat(
-                        'clean_fallback_temperature')))
+                self.assertEqual(
+                    profile['prtouch'].getfloat('touch_temperature'), 140.)
+                self.assertNotIn('clean_fallback_temperature',
+                                 profile['prtouch'])
                 commands = render('macros.cfg', 'START_PRINT',
                                   printer(model),
                                   {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
                 self.assertEqual(commands.count(
                     'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=0.0'), 1)
-        self.assertEqual(temperatures, [(140., 220.), (140., 220.)])
 
     def test_standalone_z_tilt_passes_configured_bed_temperature(self):
         path = 'models/k2-plus.cfg'
