@@ -371,9 +371,11 @@ class MacroRenderingTests(unittest.TestCase):
                         separation = render(
                             'macros.cfg', '_SEPARATE_FINISHED_PRINT', device)
                         initial = min(2., maximum - z)
-                        self.assertEqual(separation,
-                                         ['G91', f'G1 Z{initial} F600', 'M400']
-                                         if initial else [])
+                        expected_separation = (['G91', f'G1 Z{initial} F600', 'M400']
+                                               if initial else [])
+                        if initial == 2.:
+                            expected_separation.append('_DETACH_FINISHED_PRINT')
+                        self.assertEqual(separation, expected_separation)
                         self.assertEqual('_SEPARATE_FINISHED_PRINT' in finish,
                                          bool(initial))
                         self.assertEqual(finish[:2],
@@ -427,6 +429,54 @@ class MacroRenderingTests(unittest.TestCase):
                             device['toolhead']['position']['z'],
                             min(maximum, max(z + 10, 100.)))
 
+    def test_finish_detachment_stays_in_ordinary_xy_travel(self):
+        for model in ('plus', 'pro'):
+            profile = configparser.RawConfigParser(
+                strict=False, inline_comment_prefixes=('#',))
+            profile.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
+            x_max = profile['stepper_x'].getfloat('position_max')
+            y_max = profile['extended_zone_transform'].getfloat('standard_y_max')
+            for x, y, homed, expected in (
+                    (0., 0., 'xyz', 2), (x_max, y_max, 'xyz', -2),
+                    (x_max - 1, 10., 'xyz', -2),
+                    (-1., 10., 'xyz', 0), (20., y_max + 1, 'xyz', 0),
+                    (20., 10., 'xy', 0)):
+                with self.subTest(model=model, x=x, y=y, homed=homed):
+                    device = printer(model, homed=homed)
+                    device['toolhead'].update(
+                        position={'x': x, 'y': y, 'z': 12.},
+                        axis_minimum={'x': -4., 'y': -6.},
+                        axis_maximum={'x': x_max, 'y': y_max})
+                    device['configfile']['settings']['extended_zone_transform'] = {
+                        'standard_y_max': y_max}
+                    commands = render('macros.cfg', '_DETACH_FINISHED_PRINT',
+                                      device)
+                    self.assertEqual(commands,
+                                     ['G91', f'G1 X{expected} F6000', 'M400']
+                                     if expected else [])
+
+    def test_finish_detachment_avoids_other_object_bounds(self):
+        device = printer('plus')
+        device['toolhead'].update(position={'x': 110., 'y': 110., 'z': 12.},
+                                 axis_minimum={'x': -4., 'y': -6.},
+                                 axis_maximum={'x': 352.5, 'y': 400.})
+        device['configfile']['settings']['extended_zone_transform'] = {
+            'standard_y_max': 355.}
+        # G-code XY coordinates include an offset from the physical axes.
+        device['gcode_move'] = {'gcode_position': {'x': 10., 'y': 10.}}
+        own = {'polygon': [(8, 8), (10, 12)]}
+        other = {'polygon': [(11, 8), (14, 12)]}
+        device['exclude_object'] = {'objects': [own, other]}
+        self.assertEqual(render('macros.cfg', '_DETACH_FINISHED_PRINT',
+                                device), ['G91', 'G1 X-2 F6000', 'M400'])
+        device['exclude_object']['objects'].append(
+            {'polygon': [(7, 8), (9, 12)]})
+        self.assertEqual(render('macros.cfg', '_DETACH_FINISHED_PRINT',
+                                device), [])
+        device['exclude_object']['objects'] = [own, {}]
+        self.assertEqual(render('macros.cfg', '_DETACH_FINISHED_PRINT',
+                                device), [])
+
     def test_finish_skips_retraction_when_cold(self):
         device = printer('plus')
         self.assertEqual(render('macros.cfg', '_RETRACT_FINISHED_PRINT',
@@ -464,6 +514,7 @@ class MacroRenderingTests(unittest.TestCase):
         cases = [('macros.cfg', 'PAUSE'),
                  ('macros.cfg', 'PARK'),
                  ('macros.cfg', '_SEPARATE_FINISHED_PRINT'),
+                 ('macros.cfg', '_DETACH_FINISHED_PRINT'),
                  ('macros.cfg', '_RETRACT_FINISHED_PRINT'),
                  ('cfs.cfg', '_RETRACT_WIPE'),
                  ('cartographer-macros.cfg',
