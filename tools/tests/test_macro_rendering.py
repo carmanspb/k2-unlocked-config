@@ -183,14 +183,49 @@ class MacroRenderingTests(unittest.TestCase):
                                        'MAXIMUM=150 ACTIVITY=cooling_nozzle_to_probe'))
         self.assertLess(commands.index('HOME_IF_NEEDED AXIS=Z'),
                         commands.index(prepare))
-        mesh = ('BED_MESH_CALIBRATE Z_PREPARED=1' if scanner
-                else 'BED_MESH_CALIBRATE')
+        mesh = '_PREPARE_PRINT_MESH'
         self.assertEqual(commands[commands.index(prepare) + 1], mesh)
         self.assertEqual(commands[commands.index(mesh) + 1:][:2],
                          ['PARK', 'M109 S220.0'])
         self.assertEqual(commands[-1], 'PRINT_WATCH_START')
         self.assertLess(commands.index('M109 S220.0'),
                         commands.index('PRINT_WATCH_START'))
+
+    def test_print_mesh_selection_on_both_probes(self):
+        bounds = (15, 30, 75, 100)
+        baseline = {'default': {'mesh_params': {
+            'min_x': 5., 'min_y': 5., 'max_x': 295., 'max_y': 295.,
+        }}}
+        for scanner in (False, True):
+            device = printer('pro', cartographer=scanner)
+            device['configfile']['settings']['bed_mesh'] = {
+                'mesh_min': (5., 5.), 'mesh_max': (295., 295.),
+                'probe_count': (11, 11),
+            }
+            full = 'BED_MESH_CALIBRATE' + (' Z_PREPARED=1' if scanner else '')
+            partial = (
+                full +
+                ' MESH_MIN=10.0,25.0 MESH_MAX=80.0,105.0 PROBE_COUNT=4,4 SAVE_PROFILE=0'
+            )
+            narrow = (
+                full +
+                ' MESH_MIN=10.0,25.0 MESH_MAX=21.0,285.0 PROBE_COUNT=4,10 SAVE_PROFILE=0'
+            )
+            for calibrate, profiles, area, expected in (
+                (False, baseline, None, 'BED_MESH_PROFILE LOAD=default'),
+                (True, baseline, bounds, partial),
+                (True, baseline, (15, 30, 16, 280), narrow),
+                (False, {}, None, full),
+                (True, {}, bounds, full),
+                (True, baseline, None, full),
+                (True, baseline, (400, 400, 450, 450), full),
+            ):
+                with self.subTest(scanner=scanner, calibrate=calibrate, area=area):
+                    device['bed_mesh'] = {'profiles': profiles}
+                    device['virtual_sdcard'].update(calibrate=calibrate, print_bounds=area)
+                    self.assertEqual(
+                        render('macros.cfg', '_PREPARE_PRINT_MESH', device), [expected]
+                    )
 
     def test_auto_scrub_profiles_and_cartographer_reference(self):
         for model, size, bounds, zone in (
