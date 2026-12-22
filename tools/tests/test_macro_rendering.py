@@ -64,7 +64,8 @@ def printer(model, homed='xyz', cartographer=False):
 class MacroRenderingTests(unittest.TestCase):
     def test_idle_timeout_preserves_paused_print(self):
         for model in ('plus', 'pro'):
-            profile = configparser.RawConfigParser(strict=False)
+            profile = configparser.RawConfigParser(
+                strict=False, inline_comment_prefixes=('#',))
             profile.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
             self.assertEqual(profile['idle_timeout']['gcode'],
                              '_HANDLE_IDLE_TIMEOUT')
@@ -112,7 +113,8 @@ class MacroRenderingTests(unittest.TestCase):
                 config = configparser.RawConfigParser(strict=False)
                 config.read(ROOT / 'macros.cfg')
                 self.assertNotIn('gcode_macro PREPARE_Z', config)
-                profile = configparser.RawConfigParser(strict=False)
+                profile = configparser.RawConfigParser(
+                    strict=False, inline_comment_prefixes=('#',))
                 profile.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
                 temperatures.append((
                     profile['prtouch'].getfloat('touch_temperature'),
@@ -186,7 +188,8 @@ class MacroRenderingTests(unittest.TestCase):
         for model, size, bounds, zone in (
                 ('plus', 350, (173, 223, 353, 356), (355, 400, 132, 230)),
                 ('pro', 300, (145, 195, 304.5, 307.5), (302, 331, 123, 210))):
-            profile = configparser.RawConfigParser(strict=False)
+            profile = configparser.RawConfigParser(
+                strict=False, inline_comment_prefixes=('#',))
             profile.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
             probe = profile['prtouch']
             self.assertTrue(probe.getboolean('auto_scrub'))
