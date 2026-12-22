@@ -203,6 +203,7 @@ class MacroRenderingTests(unittest.TestCase):
             profile.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
             probe = profile['prtouch']
             self.assertTrue(probe.getboolean('auto_scrub'))
+            self.assertEqual(probe.getfloat('scrub_speed'), 100.)
             self.assertEqual(tuple(probe.getfloat('scrub_' + option)
                                    for option in ('x_start', 'x_end',
                                                   'y_min', 'y_max')), bounds)
