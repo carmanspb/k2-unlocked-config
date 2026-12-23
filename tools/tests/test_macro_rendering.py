@@ -225,6 +225,23 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertLess(commands.index('M109 S220.0'),
                         commands.index('PRINT_WATCH_START'))
 
+    def test_printing_message_follows_preparation_and_supports_older_klipper(self):
+        for model in ('plus', 'pro'):
+            for scanner in (False, True):
+                with self.subTest(model=model, scanner=scanner):
+                    device = printer(model, cartographer=scanner)
+                    device['gcode']['commands']['REPORT_PRINTING'] = {}
+                    params = {'BED_TEMP': '60', 'EXTRUDER_TEMP': '220'}
+                    commands = render('macros.cfg', 'START_PRINT', device, params)
+                    self.assertEqual(commands[-2:],
+                                     ['PRINT_WATCH_START', 'REPORT_PRINTING'])
+                    self.assertEqual(commands.count('REPORT_PRINTING'), 1)
+                    self.assertLess(commands.index('M109 S220.0'),
+                                    commands.index('REPORT_PRINTING'))
+                    del device['gcode']['commands']['REPORT_PRINTING']
+                    self.assertEqual(render('macros.cfg', 'START_PRINT',
+                                            device, params), commands[:-1])
+
     def test_print_mesh_selection_on_both_probes(self):
         bounds = (15, 30, 75, 100)
         baseline = {'default': {'mesh_params': {
