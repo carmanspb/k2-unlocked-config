@@ -1,5 +1,6 @@
 """Render the installed macro scripts with Klipper's Jinja delimiters."""
 
+import ast
 import configparser
 from pathlib import Path
 import unittest
@@ -33,6 +34,13 @@ def render(path, name, printer, params=None):
 
 
 def printer(model, homed='xyz', cartographer=False):
+    config = configparser.RawConfigParser(strict=False)
+    config.read(ROOT / 'macros.cfg')
+    separation = {
+        name.removeprefix('variable_'): ast.literal_eval(value)
+        for name, value in config['gcode_macro _SEPARATE_FROM_PRINT'].items()
+        if name.startswith('variable_')
+    }
     settings = {
         'k2_homing_sequence': {'probe_max_temperature': 150},
         'resonance_tester': {'probe_points': ((175., 175., 100.),)},
@@ -50,7 +58,9 @@ def printer(model, homed='xyz', cartographer=False):
     return {
         'gcode': {'commands': {'PREPARE_PRINT_Z': {}}},
         'configfile': {'settings': settings},
-        'toolhead': {'homed_axes': homed},
+        'toolhead': {'homed_axes': homed,
+                     'position': {'x': 175, 'y': 175, 'z': 10},
+                     'axis_maximum': {'x': 352.5, 'y': 355, 'z': 352.5}},
         'extruder': {'temperature': 25, 'target': 0,
                      'can_extrude': False},
         'virtual_sdcard': {'file_path': ''},
@@ -58,6 +68,7 @@ def printer(model, homed='xyz', cartographer=False):
         'pause_resume': {'is_paused': False},
         'print_stats': {'state': 'printing'},
         'fan': {'speed': .5},
+        'gcode_macro _SEPARATE_FROM_PRINT': separation,
     }
 
 
@@ -400,8 +411,8 @@ class MacroRenderingTests(unittest.TestCase):
             self.assertEqual(render('macros.cfg', 'END_PRINT', device), [
                 'M400', 'PRINT_WATCH_END', 'PRINT_CLEANUP KEEP_NOZZLE_HOT=0',
                 '_RETRACT_FINISHED_PRINT',
-                '_SEPARATE_FINISHED_PRINT',
-                '_PARK_FINISHED_PRINT SERVICE=1'])
+                '_SEPARATE_FROM_PRINT',
+                '_PARK_FINISHED_PRINT SERVICE=1 CLEAN=1'])
 
     def test_print_end_defers_wipe_until_after_physical_unload(self):
         device = printer('plus')
@@ -416,8 +427,8 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertEqual(render('macros.cfg', 'END_PRINT', device), [
             'M400', 'PRINT_WATCH_END', 'PRINT_CLEANUP KEEP_NOZZLE_HOT=1',
             '_RETRACT_FINISHED_PRINT',
-            '_SEPARATE_FINISHED_PRINT',
-            '_PARK_FINISHED_PRINT SERVICE=0',
+            '_SEPARATE_FROM_PRINT',
+            '_PARK_FINISHED_PRINT SERVICE=1 CLEAN=0',
             'CFS_ARM_FINISH_UNLOAD'])
         device['extruder']['can_extrude'] = True
         self.assertEqual(render('macros.cfg', '_PARK_AFTER_PRINT', device,
@@ -426,7 +437,7 @@ class MacroRenderingTests(unittest.TestCase):
         device['box']['loaded_slot'] = 16
         commands = render('macros.cfg', 'END_PRINT', device)
         self.assertEqual(commands[-1],
-                         '_PARK_FINISHED_PRINT SERVICE=1')
+                         '_PARK_FINISHED_PRINT SERVICE=1 CLEAN=1')
         self.assertNotIn('CFS_ARM_FINISH_UNLOAD', commands)
 
     def test_finish_separation_preserves_park_target_and_clearance(self):
@@ -454,7 +465,7 @@ class MacroRenderingTests(unittest.TestCase):
                                       {'index': 16, 'external': True}]}
                         finish = render('macros.cfg', 'END_PRINT', device)
                         separation = render(
-                            'macros.cfg', '_SEPARATE_FINISHED_PRINT', device)
+                            'macros.cfg', '_SEPARATE_FROM_PRINT', device)
                         lift = min(10., maximum - z)
                         expected_separation = []
                         if lift:
@@ -462,7 +473,7 @@ class MacroRenderingTests(unittest.TestCase):
                             initial = 0.4 if lift >= 0.4 else 0
                             if initial:
                                 expected_separation.extend(
-                                    ['G1 Z0.4 F600', '_DETACH_FINISHED_PRINT'])
+                                    ['G1 Z0.4 F600', '_DETACH_FROM_PRINT'])
                             expected_separation.extend(
                                 [f'G1 Z{lift - initial} F2400', 'M400'])
                         self.assertEqual(separation, expected_separation)
@@ -483,9 +494,9 @@ class MacroRenderingTests(unittest.TestCase):
                             'macros.cfg', '_PARK_FINISHED_PRINT', device, params)
                         self.assertFalse(any(line.startswith('G1 E')
                                              for line in helper))
-                        travel = not unload and maximum - z >= 10
+                        travel = maximum - z >= 10
                         self.assertEqual('NOZZLE_CLEAN RETURN=0' in helper,
-                                         travel)
+                                         travel and not unload)
                         parks = [line for line in helper
                                  if line.startswith('PARK ')]
                         self.assertEqual(len(parks), 2 if travel else 1)
@@ -533,7 +544,7 @@ class MacroRenderingTests(unittest.TestCase):
                         axis_maximum={'x': x_max, 'y': y_max})
                     device['configfile']['settings']['extended_zone_transform'] = {
                         'standard_y_max': y_max}
-                    commands = render('macros.cfg', '_DETACH_FINISHED_PRINT',
+                    commands = render('macros.cfg', '_DETACH_FROM_PRINT',
                                       device)
                     self.assertEqual(commands,
                                      ['G91', f'G1 {expected} F9000']
@@ -545,18 +556,18 @@ class MacroRenderingTests(unittest.TestCase):
                                 device), [])
         device['toolhead'].update(
             position={'z': 10}, axis_maximum={'z': 350})
-        self.assertEqual(render('macros.cfg', '_SEPARATE_FINISHED_PRINT',
+        self.assertEqual(render('macros.cfg', '_SEPARATE_FROM_PRINT',
                                 device), ['G91', 'G1 Z0.4 F600',
-                                          '_DETACH_FINISHED_PRINT',
+                                          '_DETACH_FROM_PRINT',
                                           'G1 Z9.6 F2400', 'M400'])
 
     def test_finish_separation_skips_unhomed_axes(self):
         device = printer('pro', homed='xy')
         device['toolhead'].update(
             position={'z': 10}, axis_maximum={'z': 300})
-        self.assertNotIn('_SEPARATE_FINISHED_PRINT',
+        self.assertNotIn('_SEPARATE_FROM_PRINT',
                          render('macros.cfg', 'END_PRINT', device))
-        self.assertEqual(render('macros.cfg', '_SEPARATE_FINISHED_PRINT',
+        self.assertEqual(render('macros.cfg', '_SEPARATE_FROM_PRINT',
                                 device), [])
 
     def test_manual_purge_requires_safe_wastebin_clearance(self):
@@ -581,8 +592,8 @@ class MacroRenderingTests(unittest.TestCase):
     def test_stateful_macros_use_automatic_restoration(self):
         cases = [('macros.cfg', 'PAUSE'),
                  ('macros.cfg', 'PARK'),
-                 ('macros.cfg', '_SEPARATE_FINISHED_PRINT'),
-                 ('macros.cfg', '_DETACH_FINISHED_PRINT'),
+                 ('macros.cfg', '_SEPARATE_FROM_PRINT'),
+                 ('macros.cfg', '_DETACH_FROM_PRINT'),
                  ('macros.cfg', '_RETRACT_FINISHED_PRINT'),
                  ('cfs.cfg', '_RETRACT_WIPE'),
                  ('cartographer-macros.cfg',
@@ -605,19 +616,87 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertLess(paused.index('PAUSE_BASE'),
                         paused.index('G1 E-2 F1800'))
         self.assertLess(paused.index('G1 E-2 F1800'),
-                        paused.index('PARK'))
+                        paused.index('_SEPARATE_FROM_PRINT'))
+        self.assertLess(paused.index('_SEPARATE_FROM_PRINT'),
+                        paused.index('PARK LIFT=0'))
         canceled = render('macros.cfg', 'CANCEL_PRINT', device)
         self.assertEqual(canceled, [
             'INFO Canceling the print.', 'CANCEL_PRINT_BASE',
             'TURN_OFF_HEATERS', 'M400', 'PRINT_CLEANUP',
-            '_PARK_AFTER_PRINT SERVICE=1 RETRACT=1'])
+            '_PARK_AFTER_PRINT SERVICE=1 RETRACT=1 SEPARATE=1'])
 
     def test_cancel_does_not_retract_twice_after_pause(self):
         device = printer('plus')
         device['print_stats']['state'] = 'paused'
         device['pause_resume']['is_paused'] = True
         commands = render('macros.cfg', 'CANCEL_PRINT', device)
-        self.assertEqual(commands[-1], '_PARK_AFTER_PRINT SERVICE=1 RETRACT=0')
+        self.assertEqual(commands[-1],
+                         '_PARK_AFTER_PRINT SERVICE=1 RETRACT=0 SEPARATE=0')
+
+    def test_cancel_uses_shared_separation_only_for_an_unpaused_print(self):
+        for model in ('plus', 'pro'):
+            for state, paused, homed, z in (
+                    ('printing', False, 'xyz', 20),
+                    ('paused', True, 'xyz', 20),
+                    ('printing', True, 'xyz', 20),
+                    ('standby', False, 'xyz', 20),
+                    ('printing', False, 'xy', 20),
+                    ('printing', False, 'xyz', 348)):
+                with self.subTest(model=model, state=state, paused=paused,
+                                  homed=homed, z=z):
+                    device = printer(model, homed)
+                    device['box'] = {}
+                    device['print_stats']['state'] = state
+                    device['pause_resume']['is_paused'] = paused
+                    device['toolhead'].update(position={'z': z},
+                                              axis_maximum={'z': 350})
+                    cancel = render('macros.cfg', 'CANCEL_PRINT', device)
+                    params = dict(part.split('=') for part in
+                                  cancel[-1].split()[1:])
+                    park = render('macros.cfg', '_PARK_AFTER_PRINT', device,
+                                  params)
+                    separate = (state == 'printing' and not paused
+                                and homed == 'xyz' and z <= 340)
+                    self.assertEqual('_SEPARATE_FROM_PRINT' in park, separate)
+                    if separate:
+                        self.assertLess(park.index('_SEPARATE_FROM_PRINT'),
+                                        park.index('PARK MIN_Z=100 LIFT=0'))
+                    elif state in ('printing', 'paused') and paused and homed == 'xyz' and z <= 340:
+                        self.assertIn('PARK MIN_Z=100 LIFT=0', park)
+                    self.assertLess(cancel.index('TURN_OFF_HEATERS'),
+                                    len(cancel) - 1)
+
+    def test_separation_tuning_is_shared_with_clearance_guards(self):
+        device = printer('plus')
+        device['box'] = {}
+        device['gcode_macro _SEPARATE_FROM_PRINT'].update(
+            clearance=12, initial_lift=0.6, diagonal_distance=3,
+            initial_speed=720, clearance_speed=1800, diagonal_speed=6000)
+        self.assertEqual(render('macros.cfg', '_SEPARATE_FROM_PRINT', device),
+                         ['G91', 'G1 Z0.6 F720', '_DETACH_FROM_PRINT',
+                          'G1 Z11.4 F1800', 'M400'])
+        device['configfile']['settings']['extended_zone_transform'] = {
+            'standard_y_max': 355}
+        device['toolhead']['axis_minimum'] = {'x': -4, 'y': -6}
+        self.assertEqual(render('macros.cfg', '_DETACH_FROM_PRINT', device),
+                         ['G91', 'G1 X3 Y3 F6000'])
+        device['toolhead'].update(position={'z': 339}, axis_maximum={'z': 350})
+        self.assertNotIn('_SEPARATE_FROM_PRINT',
+                         render('macros.cfg', 'PAUSE', device))
+        self.assertIn('_PARK_FINISHED_PRINT SERVICE=0 CLEAN=1',
+                      render('macros.cfg', 'END_PRINT', device))
+        self.assertEqual(render('macros.cfg', '_PARK_AFTER_PRINT', device,
+                                {'SERVICE': '1', 'SEPARATE': '1'}),
+                         ['PARK LOCATION=HERE MIN_Z=100 LIFT=12'])
+
+    def test_invalid_separation_tuning_prevents_motion(self):
+        for settings in ({'initial_lift': 0}, {'initial_lift': 11},
+                         {'diagonal_distance': -1}, {'clearance_speed': 0}):
+            with self.subTest(settings=settings):
+                device = printer('plus')
+                device['gcode_macro _SEPARATE_FROM_PRINT'].update(settings)
+                with self.assertRaisesRegex(ValueError, 'separation settings'):
+                    render('macros.cfg', '_SEPARATE_FROM_PRINT', device)
 
     def test_cancel_retracts_and_wipes_only_with_hot_nozzle_and_clearance(self):
         for model in ('plus', 'pro'):
@@ -630,12 +709,14 @@ class MacroRenderingTests(unittest.TestCase):
                     device['toolhead'].update(
                         position={'z': z}, axis_maximum={'z': 350})
                     commands = render('macros.cfg', '_PARK_AFTER_PRINT',
-                                      device, {'SERVICE': '1', 'RETRACT': '1'})
+                                      device, {'SERVICE': '1', 'RETRACT': '1',
+                                               'SEPARATE': '1'})
                     self.assertEqual('G1 E-3 F1800' in commands, hot)
                     clear = homed == 'xyz' and z <= 340
-                    park = ('PARK MIN_Z=100 LIFT=10' if clear
+                    park = ('PARK MIN_Z=100 LIFT=0' if clear
                             else 'PARK LOCATION=HERE MIN_Z=100 LIFT=10')
                     self.assertIn(park, commands)
+                    self.assertEqual('_SEPARATE_FROM_PRINT' in commands, clear)
                     self.assertEqual('NOZZLE_CLEAN RETURN=0' in commands,
                                      hot and clear)
 
@@ -646,7 +727,38 @@ class MacroRenderingTests(unittest.TestCase):
         commands = render('macros.cfg', 'PAUSE', device)
         self.assertLess(commands.index('PAUSE_BASE'),
                         commands.index('G1 E-2 F1800'))
-        self.assertIn('PARK', commands)
+        self.assertIn('PARK LIFT=0', commands)
+
+    def test_pause_reuses_finish_separation_without_extra_park_lift(self):
+        for model in ('plus', 'pro'):
+            for homed, z in (('xyz', 10), ('xyz', 348), ('xy', 10)):
+                with self.subTest(model=model, homed=homed, z=z):
+                    device = printer(model, homed)
+                    device['toolhead'].update(position={'z': z},
+                                              axis_maximum={'z': 350})
+                    pause = render('macros.cfg', 'PAUSE', device)
+                    finish = render('macros.cfg', 'END_PRINT', device)
+                    clear = homed == 'xyz' and z <= 340
+                    self.assertEqual('_SEPARATE_FROM_PRINT' in pause, clear)
+                    if clear:
+                        self.assertIn('_SEPARATE_FROM_PRINT', finish)
+                        self.assertIn('PARK LIFT=0', pause)
+                        self.assertNotIn('PARK', pause)
+                    else:
+                        self.assertIn('PARK', pause)
+
+    def test_finish_unload_shares_park_and_bed_drop_with_completion(self):
+        device = printer('plus')
+        device['box'] = {}
+        device['extruder']['can_extrude'] = True
+        normal = render('macros.cfg', '_PARK_FINISHED_PRINT', device,
+                        {'SERVICE': '1', 'CLEAN': '1'})
+        unload = render('macros.cfg', '_PARK_FINISHED_PRINT', device,
+                        {'SERVICE': '1', 'CLEAN': '0'})
+        self.assertEqual(normal[:-1], unload)
+        self.assertEqual(unload, ['PARK MIN_Z=0 LIFT=0',
+                                  'PARK LOCATION=HERE MIN_Z=100 LIFT=0'])
+        self.assertEqual(normal[-1], 'NOZZLE_CLEAN RETURN=0')
 
     def test_runout_wipe_retracts_only_when_requested(self):
         device = printer('pro')
