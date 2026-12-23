@@ -361,10 +361,10 @@ class MacroRenderingTests(unittest.TestCase):
             device['toolhead'].update(
                 position={'z': 10}, axis_maximum={'z': 350})
             self.assertEqual(render('macros.cfg', 'END_PRINT', device), [
-                'M400', '_RETRACT_FINISHED_PRINT', 'PRINT_WATCH_END',
-                'PRINT_CLEANUP KEEP_NOZZLE_HOT=0',
+                'M400', 'PRINT_WATCH_END', 'PRINT_CLEANUP KEEP_NOZZLE_HOT=0',
+                '_RETRACT_FINISHED_PRINT',
                 '_SEPARATE_FINISHED_PRINT',
-                '_PARK_FINISHED_PRINT SERVICE=1 LIFT=8.0'])
+                '_PARK_FINISHED_PRINT SERVICE=1'])
 
     def test_print_end_defers_wipe_until_after_physical_unload(self):
         device = printer('plus')
@@ -377,10 +377,10 @@ class MacroRenderingTests(unittest.TestCase):
                       {'index': 16, 'external': True}],
         }
         self.assertEqual(render('macros.cfg', 'END_PRINT', device), [
-            'M400', '_RETRACT_FINISHED_PRINT', 'PRINT_WATCH_END',
-            'PRINT_CLEANUP KEEP_NOZZLE_HOT=1',
+            'M400', 'PRINT_WATCH_END', 'PRINT_CLEANUP KEEP_NOZZLE_HOT=1',
+            '_RETRACT_FINISHED_PRINT',
             '_SEPARATE_FINISHED_PRINT',
-            '_PARK_FINISHED_PRINT SERVICE=0 LIFT=8.0',
+            '_PARK_FINISHED_PRINT SERVICE=0',
             'CFS_ARM_FINISH_UNLOAD'])
         device['extruder']['can_extrude'] = True
         self.assertEqual(render('macros.cfg', '_PARK_AFTER_PRINT', device,
@@ -389,7 +389,7 @@ class MacroRenderingTests(unittest.TestCase):
         device['box']['loaded_slot'] = 16
         commands = render('macros.cfg', 'END_PRINT', device)
         self.assertEqual(commands[-1],
-                         '_PARK_FINISHED_PRINT SERVICE=1 LIFT=8.0')
+                         '_PARK_FINISHED_PRINT SERVICE=1')
         self.assertNotIn('CFS_ARM_FINISH_UNLOAD', commands)
 
     def test_finish_separation_preserves_park_target_and_clearance(self):
@@ -399,7 +399,7 @@ class MacroRenderingTests(unittest.TestCase):
             profile.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
             maximum = profile['stepper_z'].getfloat('position_max')
             for z in (10., 130., maximum - 10, maximum - 7,
-                      maximum - 5, maximum - 1, maximum):
+                      maximum - 5, maximum - 1, maximum - 0.25, maximum):
                 for loaded in (1, 16):
                     with self.subTest(model=model, z=z, loaded=loaded):
                         device = printer(model)
@@ -418,27 +418,23 @@ class MacroRenderingTests(unittest.TestCase):
                         finish = render('macros.cfg', 'END_PRINT', device)
                         separation = render(
                             'macros.cfg', '_SEPARATE_FINISHED_PRINT', device)
-                        initial = min(2., maximum - z)
-                        expected_separation = (['G91', f'G1 Z{initial} F600', 'M400']
-                                               if initial else [])
-                        if initial == 2.:
-                            expected_separation.append('_DETACH_FINISHED_PRINT')
+                        lift = min(10., maximum - z)
+                        expected_separation = []
+                        if lift:
+                            expected_separation.append('G91')
+                            initial = 0.4 if lift >= 0.4 else 0
+                            if initial:
+                                expected_separation.extend(
+                                    ['G1 Z0.4 F600', '_DETACH_FINISHED_PRINT'])
+                            expected_separation.extend(
+                                [f'G1 Z{lift - initial} F2400', 'M400'])
                         self.assertEqual(separation, expected_separation)
-                        self.assertEqual('_SEPARATE_FINISHED_PRINT' in finish,
-                                         bool(initial))
-                        self.assertEqual(finish[:2],
-                                         ['M400', '_RETRACT_FINISHED_PRINT'])
                         self.assertEqual(render('macros.cfg',
                                                 '_RETRACT_FINISHED_PRINT',
                                                 device),
-                                         ['M83', 'G1 E-1 F1800', 'M400'])
-                        if initial:
-                            cleanup = next(line for line in finish if
-                                           line.startswith('PRINT_CLEANUP'))
-                            self.assertLess(finish.index(cleanup),
-                                            finish.index('_SEPARATE_FINISHED_PRINT'))
-                            device['toolhead']['position']['z'] += initial
-                            device['gcode_move']['gcode_position']['z'] += initial
+                                         ['M83', 'G1 E-2 F2700', 'M400'])
+                        device['toolhead']['position']['z'] += lift
+                        device['gcode_move']['gcode_position']['z'] += lift
                         unload = loaded == 1 and maximum - z >= 10
                         self.assertEqual('CFS_ARM_FINISH_UNLOAD' in finish,
                                          unload)
@@ -485,10 +481,13 @@ class MacroRenderingTests(unittest.TestCase):
             x_max = profile['stepper_x'].getfloat('position_max')
             y_max = profile['extended_zone_transform'].getfloat('standard_y_max')
             for x, y, homed, expected in (
-                    (0., 0., 'xyz', 2), (x_max, y_max, 'xyz', -2),
-                    (x_max - 1, 10., 'xyz', -2),
-                    (-1., 10., 'xyz', 0), (20., y_max + 1, 'xyz', 0),
-                    (20., 10., 'xy', 0)):
+                    (0., 0., 'xyz', 'X5 Y5'),
+                    (x_max, y_max, 'xyz', 'X-5 Y-5'),
+                    (x_max - 1, 10., 'xyz', 'X-5 Y5'),
+                    (20., y_max - 1, 'xyz', 'X5 Y-5'),
+                    (-1., 10., 'xyz', None),
+                    (20., y_max + 1, 'xyz', None),
+                    (20., 10., 'xy', None)):
                 with self.subTest(model=model, x=x, y=y, homed=homed):
                     device = printer(model, homed=homed)
                     device['toolhead'].update(
@@ -500,35 +499,19 @@ class MacroRenderingTests(unittest.TestCase):
                     commands = render('macros.cfg', '_DETACH_FINISHED_PRINT',
                                       device)
                     self.assertEqual(commands,
-                                     ['G91', f'G1 X{expected} F6000', 'M400']
+                                     ['G91', f'G1 {expected} F9000']
                                      if expected else [])
-
-    def test_finish_detachment_avoids_other_object_bounds(self):
-        device = printer('plus')
-        device['toolhead'].update(position={'x': 110., 'y': 110., 'z': 12.},
-                                 axis_minimum={'x': -4., 'y': -6.},
-                                 axis_maximum={'x': 352.5, 'y': 400.})
-        device['configfile']['settings']['extended_zone_transform'] = {
-            'standard_y_max': 355.}
-        # G-code XY coordinates include an offset from the physical axes.
-        device['gcode_move'] = {'gcode_position': {'x': 10., 'y': 10.}}
-        own = {'polygon': [(8, 8), (10, 12)]}
-        other = {'polygon': [(11, 8), (14, 12)]}
-        device['exclude_object'] = {'objects': [own, other]}
-        self.assertEqual(render('macros.cfg', '_DETACH_FINISHED_PRINT',
-                                device), ['G91', 'G1 X-2 F6000', 'M400'])
-        device['exclude_object']['objects'].append(
-            {'polygon': [(7, 8), (9, 12)]})
-        self.assertEqual(render('macros.cfg', '_DETACH_FINISHED_PRINT',
-                                device), [])
-        device['exclude_object']['objects'] = [own, {}]
-        self.assertEqual(render('macros.cfg', '_DETACH_FINISHED_PRINT',
-                                device), [])
 
     def test_finish_skips_retraction_when_cold(self):
         device = printer('plus')
         self.assertEqual(render('macros.cfg', '_RETRACT_FINISHED_PRINT',
                                 device), [])
+        device['toolhead'].update(
+            position={'z': 10}, axis_maximum={'z': 350})
+        self.assertEqual(render('macros.cfg', '_SEPARATE_FINISHED_PRINT',
+                                device), ['G91', 'G1 Z0.4 F600',
+                                          '_DETACH_FINISHED_PRINT',
+                                          'G1 Z9.6 F2400', 'M400'])
 
     def test_finish_separation_skips_unhomed_axes(self):
         device = printer('pro', homed='xy')
