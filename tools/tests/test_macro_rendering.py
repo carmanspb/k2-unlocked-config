@@ -184,6 +184,26 @@ class MacroRenderingTests(unittest.TestCase):
                 self.assertFalse(any(line.startswith('HOME_IF_NEEDED ')
                                      for line in commands))
 
+    def test_hot_print_start_delegates_cooldown_to_combined_homing(self):
+        for model in ('plus', 'pro'):
+            for homed in ('', 'xy', 'xyz'):
+                for retry in (False, True):
+                    with self.subTest(model=model, homed=homed, retry=retry):
+                        device = printer(model, homed)
+                        device['extruder'].update(temperature=220, target=220)
+                        device['gcode']['commands']['HOME_FOR_PRINT'] = {}
+                        device['virtual_sdcard']['retrying_bed_inspection'] = retry
+                        commands = render('macros.cfg', 'START_PRINT', device,
+                                          {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
+                        home = commands.index('HOME_FOR_PRINT')
+                        self.assertLess(commands.index('M104 S0'), home)
+                        self.assertLess(commands.index('M140 S70.0'), home)
+                        self.assertEqual(commands[home + 1],
+                                         'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=0.0')
+                        self.assertFalse(any(line.startswith((
+                            'TEMPERATURE_WAIT ', 'HOME_IF_NEEDED ', 'G28'))
+                            for line in commands))
+
     def _check_print_start(self, model, scanner, homed, params):
         device = printer(model, homed, cartographer=scanner)
         device['box'] = {}
