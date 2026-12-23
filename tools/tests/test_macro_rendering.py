@@ -170,6 +170,20 @@ class MacroRenderingTests(unittest.TestCase):
         warmup = 'PRINT_WARMUP BED_TEMP=70.0 CHAMBER_TEMP=0.0 PARK_BED=1'
         self.assertEqual(commands[commands.index(warmup) + 1], 'PREPARE_Z')
 
+    def test_bed_inspection_retry_homes_xyz_together_after_probe_cooldown(self):
+        for model in ('plus', 'pro'):
+            with self.subTest(model=model):
+                device = printer(model, homed='')
+                device['virtual_sdcard']['retrying_bed_inspection'] = True
+                commands = render('macros.cfg', 'START_PRINT', device,
+                                  {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
+                wait = ('TEMPERATURE_WAIT SENSOR=extruder MAXIMUM=150 '
+                        'ACTIVITY=cooling_nozzle_to_probe')
+                self.assertEqual(commands[commands.index(wait) + 1], 'G28')
+                self.assertEqual(commands.count('G28'), 1)
+                self.assertFalse(any(line.startswith('HOME_IF_NEEDED ')
+                                     for line in commands))
+
     def _check_print_start(self, model, scanner, homed, params):
         device = printer(model, homed, cartographer=scanner)
         device['box'] = {}
