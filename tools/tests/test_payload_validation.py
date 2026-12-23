@@ -49,6 +49,16 @@ class PayloadValidationTests(unittest.TestCase):
         validate_payload.validate_archive(self.root / 'config.tar.gz')
         validate_payload.validate_installed(self.payload)
 
+    def test_side_panel_reader_is_enabled_by_both_model_defaults(self):
+        for name in ('K2Plus.cfg', 'K2Pro.cfg'):
+            with self.subTest(model=name):
+                config = configparser.ConfigParser(interpolation=None,
+                                                   strict=False)
+                config.read(self.klipper / name)
+                self.assertTrue(config.has_section('external_rfid_reader'))
+                self.assertTrue(config.getboolean('external_rfid_reader',
+                                                  'enabled', fallback=True))
+
     def test_stock_nozzle_curves_and_limits(self):
         models = {
             'K2Plus': (350, [(25, 260000), (220, 738), (350, 98)]),
