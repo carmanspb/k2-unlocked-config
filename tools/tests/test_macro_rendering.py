@@ -168,7 +168,7 @@ class MacroRenderingTests(unittest.TestCase):
                   'CHAMBER_TEMP': '45'}
         for model in ('plus', 'pro'):
             for scanner in (False, True):
-                for homed in ('xy', 'xyz'):
+                for homed in ('', 'xy', 'xyz'):
                     with self.subTest(model=model, scanner=scanner,
                                       homed=homed):
                         self._check_print_start(model, scanner, homed, params)
@@ -223,10 +223,13 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertEqual(commands.count(prepare), 1)
         self.assertFalse(any(line.startswith('PRINT_WARMUP')
                              for line in commands))
-        self.assertLess(commands.index('HOME_IF_NEEDED AXIS=XY'),
-                        commands.index('TEMPERATURE_WAIT SENSOR=extruder '
-                                       'MAXIMUM=150 ACTIVITY=cooling_nozzle_to_probe'))
-        self.assertLess(commands.index('HOME_IF_NEEDED AXIS=Z'),
+        self.assertFalse(any(line in ('HOME_IF_NEEDED AXIS=XY',
+                                     'HOME_IF_NEEDED AXIS=Z')
+                             for line in commands))
+        self.assertLess(commands.index('TEMPERATURE_WAIT SENSOR=extruder '
+                                       'MAXIMUM=150 ACTIVITY=cooling_nozzle_to_probe'),
+                        commands.index('HOME_IF_NEEDED AXIS=XYZ'))
+        self.assertLess(commands.index('HOME_IF_NEEDED AXIS=XYZ'),
                         commands.index(prepare))
         mesh = '_PREPARE_PRINT_MESH'
         self.assertEqual(commands[commands.index(prepare) + 1], mesh)
