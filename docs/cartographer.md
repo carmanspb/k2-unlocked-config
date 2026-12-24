@@ -1,5 +1,7 @@
 # Cartographer model profiles
 
+For printer setup and calibration, follow the [Cartographer owner guide](https://k2unlocked.org/cartographer.html).
+
 K2 Unlocked Klipper provides the plugin. Config provides two complete profiles
 with model-specific settings and one shared macros file:
 
