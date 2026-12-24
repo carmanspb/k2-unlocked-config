@@ -132,7 +132,8 @@ class PayloadValidationTests(unittest.TestCase):
         shared.read(ROOT / 'printer/klipper/macros.cfg')
         start = shared['gcode_macro START_PRINT']['gcode']
         self.assertNotIn('gcode_macro PREPARE_Z', shared)
-        self.assertEqual(start.count('PREPARE_Z'), 1)
+        self.assertNotIn('PREPARE_Z', start)
+        self.assertEqual(start.count('HOME_FOR_PRINT'), 1)
         self.assertEqual(start.count('PREPARE_PRINT_Z BED_TEMP='), 1)
         self.assertNotIn('NOZZLE_CLEAN', start)
         for model in ('k2-plus', 'k2-pro'):

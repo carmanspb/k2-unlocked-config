@@ -173,27 +173,21 @@ class MacroRenderingTests(unittest.TestCase):
                                       homed=homed):
                         self._check_print_start(model, scanner, homed, params)
 
-    def test_print_start_with_older_klipper_waits_before_prepare_z(self):
-        device = printer('plus')
-        device['gcode']['commands'] = {}
-        commands = render('macros.cfg', 'START_PRINT', device,
-                          {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
-        warmup = 'PRINT_WARMUP BED_TEMP=70.0 CHAMBER_TEMP=0.0 PARK_BED=1'
-        self.assertEqual(commands[commands.index(warmup) + 1], 'PREPARE_Z')
-
-    def test_bed_inspection_retry_homes_xyz_together_after_probe_cooldown(self):
+    def test_print_start_always_uses_current_commands(self):
         for model in ('plus', 'pro'):
             with self.subTest(model=model):
                 device = printer(model, homed='')
-                device['virtual_sdcard']['retrying_bed_inspection'] = True
+                # Startup must not select a legacy path from command discovery.
+                del device['gcode']
                 commands = render('macros.cfg', 'START_PRINT', device,
                                   {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
-                wait = ('TEMPERATURE_WAIT SENSOR=extruder MAXIMUM=150 '
-                        'ACTIVITY=cooling_nozzle_to_probe')
-                self.assertEqual(commands[commands.index(wait) + 1], 'G28')
-                self.assertEqual(commands.count('G28'), 1)
-                self.assertFalse(any(line.startswith('HOME_IF_NEEDED ')
-                                     for line in commands))
+                home = commands.index('HOME_FOR_PRINT')
+                self.assertEqual(commands[home + 1],
+                                 'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=0.0')
+                self.assertFalse(any(line.startswith((
+                    'HOME_IF_NEEDED ', 'G28', 'PRINT_WARMUP ', 'PREPARE_Z',
+                    'TEMPERATURE_WAIT ')) for line in commands))
+                self.assertEqual(commands[-1], 'REPORT_PRINTING')
 
     def test_hot_print_start_delegates_cooldown_to_combined_homing(self):
         for model in ('plus', 'pro'):
@@ -223,23 +217,18 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertEqual(commands.count(prepare), 1)
         self.assertFalse(any(line.startswith('PRINT_WARMUP')
                              for line in commands))
-        self.assertFalse(any(line in ('HOME_IF_NEEDED AXIS=XY',
-                                     'HOME_IF_NEEDED AXIS=Z')
-                             for line in commands))
-        self.assertLess(commands.index('TEMPERATURE_WAIT SENSOR=extruder '
-                                       'MAXIMUM=150 ACTIVITY=cooling_nozzle_to_probe'),
-                        commands.index('HOME_IF_NEEDED AXIS=XYZ'))
-        self.assertLess(commands.index('HOME_IF_NEEDED AXIS=XYZ'),
-                        commands.index(prepare))
+        self.assertEqual(commands[commands.index('HOME_FOR_PRINT') + 1],
+                         prepare)
         mesh = '_PREPARE_PRINT_MESH'
         self.assertEqual(commands[commands.index(prepare) + 1], mesh)
         self.assertEqual(commands[commands.index(mesh) + 1:][:2],
                          ['PARK', 'M109 S220.0'])
-        self.assertEqual(commands[-1], 'PRINT_WATCH_START')
+        self.assertEqual(commands[-2:],
+                         ['PRINT_WATCH_START', 'REPORT_PRINTING'])
         self.assertLess(commands.index('M109 S220.0'),
                         commands.index('PRINT_WATCH_START'))
 
-    def test_printing_message_follows_preparation_and_supports_older_klipper(self):
+    def test_printing_message_follows_preparation(self):
         for model in ('plus', 'pro'):
             for scanner in (False, True):
                 with self.subTest(model=model, scanner=scanner):
@@ -252,9 +241,6 @@ class MacroRenderingTests(unittest.TestCase):
                     self.assertEqual(commands.count('REPORT_PRINTING'), 1)
                     self.assertLess(commands.index('M109 S220.0'),
                                     commands.index('REPORT_PRINTING'))
-                    del device['gcode']['commands']['REPORT_PRINTING']
-                    self.assertEqual(render('macros.cfg', 'START_PRINT',
-                                            device, params), commands[:-1])
 
     def test_print_mesh_selection_on_both_probes(self):
         bounds = (15, 30, 75, 100)
