@@ -718,6 +718,16 @@ class MacroRenderingTests(unittest.TestCase):
                         commands.index('G1 E-2 F1800'))
         self.assertIn('PARK LIFT=0', commands)
 
+    def test_no_extrusion_pause_requests_extra_clearance_inside_z_travel(self):
+        for z, expected in ((100., "PARK LIFT=40.0"), (325., "PARK LIFT=17.5"),
+                            (349., "PARK LOCATION=HERE LIFT=3.5")):
+            with self.subTest(z=z):
+                device = printer('plus')
+                device['toolhead']['position']['z'] = z
+                commands = render('macros.cfg', 'PAUSE', device, {'PARK_LIFT': 50})
+                self.assertIn(expected, commands)
+                self.assertEqual('_SEPARATE_FROM_PRINT' in commands, z <= 342.5)
+
     def test_pause_reuses_finish_separation_without_extra_park_lift(self):
         for model in ('plus', 'pro'):
             for homed, z in (('xyz', 10), ('xyz', 348), ('xy', 10)):
