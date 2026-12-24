@@ -16,6 +16,20 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import validate_payload
 
 
+class FeedRevisionTests(unittest.TestCase):
+    def test_release_uses_the_layout_validated_by_ci(self):
+        def feed_ref(path):
+            text = (ROOT / path).read_text()
+            refs = re.findall(
+                r'(?m)^ +repository: carmanspb/k2-unlocked-package-feed\n +ref: ([a-f0-9]{40})$',
+                text)
+            self.assertEqual(len(refs), 1, f'Expected one pinned Feed checkout in {path}')
+            return refs[0]
+
+        self.assertEqual(feed_ref('.github/actions/prepare-candidate-payload/action.yml'),
+                         feed_ref('.github/workflows/config-ci.yml'))
+
+
 class PayloadValidationTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -35,6 +49,32 @@ class PayloadValidationTests(unittest.TestCase):
         validate_payload.validate_archive(self.root / 'config.tar.gz')
         validate_payload.validate_installed(self.payload)
 
+    def test_side_panel_reader_is_enabled_by_both_model_defaults(self):
+        for name in ('K2Plus.cfg', 'K2Pro.cfg'):
+            with self.subTest(model=name):
+                config = configparser.ConfigParser(interpolation=None,
+                                                   strict=False)
+                config.read(self.klipper / name)
+                self.assertTrue(config.has_section('external_rfid_reader'))
+                self.assertTrue(config.getboolean('external_rfid_reader',
+                                                  'enabled', fallback=True))
+
+    def test_stock_nozzle_curves_and_limits(self):
+        models = {
+            'K2Plus': (350, [(25, 260000), (220, 738), (350, 98)]),
+            'K2Pro': (300, [(25, 98633), (220, 377), (320, 73)]),
+        }
+        for model, (limit, points) in models.items():
+            with self.subTest(model=model):
+                profile = configparser.ConfigParser(interpolation=None, strict=False)
+                profile.read(self.klipper / (model + '.cfg'))
+                heater = profile['extruder']
+                sensor = profile['thermistor ' + heater['sensor_type']]
+                self.assertEqual(heater.getfloat('max_temp'), limit)
+                for i, (temperature, resistance) in enumerate(points, 1):
+                    self.assertEqual(sensor.getfloat(f'temperature{i}'), temperature)
+                    self.assertEqual(sensor.getfloat(f'resistance{i}'), resistance)
+
     def test_macro_names_survive_klipper_command_parsing(self):
         command_parts = re.compile(r'([A-Z_]+|[A-Z*])')
         for path in self.klipper.glob('*.cfg'):
@@ -49,16 +89,52 @@ class PayloadValidationTests(unittest.TestCase):
                 with self.subTest(path=path.name, macro=name):
                     self.assertEqual(parsed, name)
 
+    def test_models_share_probe_detector_settings(self):
+        def detector(model):
+            profile = configparser.ConfigParser(interpolation=None, strict=False)
+            profile.read(self.klipper / (model + '.cfg'))
+            probe = profile['prtouch']
+            return (float(probe['pres_ded_tkms']), probe['pres_tri_hold'],
+                    probe['pres_tri_fter'])
+
+        self.assertEqual(detector('K2Plus'), detector('K2Pro'))
+        self.assertEqual(detector('K2Plus')[0], 128.0)
+
+    def test_installed_auto_scrub_centers_and_reference_rows(self):
+        for model, centers in [('K2Plus', (198, 152)), ('K2Pro', (170, 130))]:
+            config = configparser.RawConfigParser(
+                strict=False, inline_comment_prefixes=('#',))
+            config.read(self.klipper / (model + '.cfg'))
+            probe = config['prtouch']
+            self.assertTrue(probe.getboolean('auto_scrub'))
+            zone = config['extended_zone_transform']
+            center = (probe.getfloat('scrub_x_start')
+                      + probe.getfloat('scrub_x_end')) / 2
+            width = 2 * float(probe['home_xy'].split(',')[0])
+            self.assertEqual((center, width - center), centers)
+            for x in centers:
+                self.assertTrue(zone.getfloat('safe_x_min') < x
+                                < zone.getfloat('safe_x_max'))
+            y = (probe.getfloat('scrub_y_min')
+                 + probe.getfloat('scrub_y_max')) / 2
+            self.assertLess(y, zone.getfloat('extended_y_max'))
+            for scanner in (False, True):
+                if scanner:
+                    config.read(self.klipper / ('cartographer-' + model + '.cfg'))
+                mesh = config['bed_mesh']
+                self.assertEqual(mesh['zero_reference_position'], probe['home_xy'])
+                near = float(mesh['mesh_max'].split(',')[1])
+                front = float(mesh['mesh_min'].split(',')[1])
+                self.assertTrue(front < 2 * near - y < near < width)
+
     def test_models_share_one_z_preparation_path(self):
         shared = configparser.ConfigParser(interpolation=None, strict=False)
         shared.read(ROOT / 'printer/klipper/macros.cfg')
-        prepare = shared['gcode_macro PREPARE_Z']['gcode']
         start = shared['gcode_macro START_PRINT']['gcode']
-        self.assertIn('HOME_IF_NEEDED AXIS=XYZ', prepare)
-        self.assertIn('Z_TILT_ADJUST_BASE', prepare)
-        self.assertIn('HOME_Z_PRECISE CLEAN=0', prepare)
-        self.assertEqual(prepare.count('NOZZLE_CLEAN RETURN=1'), 1)
-        self.assertEqual(start.count('PREPARE_Z'), 1)
+        self.assertNotIn('gcode_macro PREPARE_Z', shared)
+        self.assertNotIn('PREPARE_Z', start)
+        self.assertEqual(start.count('HOME_FOR_PRINT'), 1)
+        self.assertEqual(start.count('PREPARE_PRINT_Z BED_TEMP='), 1)
         self.assertNotIn('NOZZLE_CLEAN', start)
         for model in ('k2-plus', 'k2-pro'):
             profile = configparser.ConfigParser(interpolation=None, strict=False)
@@ -71,12 +147,23 @@ class PayloadValidationTests(unittest.TestCase):
                 else:
                     self.assertNotIn('gcode_macro Z_TILT_ADJUST', profile)
 
+    def test_xy_homing_speed_and_retraction(self):
+        for model in ('K2Plus', 'K2Pro'):
+            profile = configparser.ConfigParser(interpolation=None, strict=False)
+            profile.read(self.klipper / (model + '.cfg'))
+            for axis in ('stepper_x', 'stepper_y'):
+                with self.subTest(model=model, axis=axis):
+                    self.assertEqual(profile.getfloat(axis, 'homing_speed'), 100)
+                    self.assertEqual(profile.getfloat(axis, 'homing_retract_dist'), 10)
+                    self.assertEqual(profile.getfloat(axis, 'second_homing_speed'), 50)
+
     def test_cartographer_profiles_install_and_inherit_model_reference(self):
         shared = self.klipper / 'cartographer-macros.cfg'
         self.assertTrue(shared.is_file())
         for model in ['K2Plus', 'K2Pro']:
             profile = self.klipper / ('cartographer-' + model + '.cfg')
-            local = configparser.ConfigParser(interpolation=None)
+            local = configparser.ConfigParser(
+                interpolation=None, inline_comment_prefixes=('#',))
             local.read(profile)
             self.assertIn('include cartographer-macros.cfg', local.sections())
             self.assertFalse(any(s.startswith('gcode_macro ') for s in local.sections()))
@@ -86,7 +173,8 @@ class PayloadValidationTests(unittest.TestCase):
             self.assertEqual(local['cartographer']['register_as_probe'].lower(), 'false')
             self.assertEqual(local['mcu cartographer']['serial'], '/dev/k2-cartographer')
             self.assertNotIn('serial', local['cartographer'])
-            merged = configparser.ConfigParser(interpolation=None, strict=False)
+            merged = configparser.ConfigParser(
+                interpolation=None, strict=False, inline_comment_prefixes=('#',))
             merged.read(self.klipper / (model + '.cfg'))
             reference = merged['bed_mesh']['zero_reference_position']
             merged.read([profile, shared])
@@ -94,6 +182,17 @@ class PayloadValidationTests(unittest.TestCase):
             self.assertEqual(merged['gcode_macro BED_MESH_CALIBRATE']['rename_existing'],
                              '_CARTOGRAPHER_MESH_BASE')
         self.assertFalse((self.klipper / 'cartographer.cfg').exists())
+
+    def test_pro_motor_stalls_and_homing_endstops(self):
+        profile = configparser.ConfigParser(interpolation=None, strict=False)
+        profile.read(self.klipper / 'K2Pro.cfg')
+        for axis, step, stall, endstop in (('x', 'PB8', 'PB12', 'PB11'),
+                                           ('y', 'PB10', 'PB11', 'PB12')):
+            with self.subTest(axis=axis):
+                rail = profile['stepper_' + axis]
+                self.assertEqual(rail['step_pin'], step)
+                self.assertEqual(profile['motor_control'][f'motor_{axis}_stall'], stall)
+                self.assertEqual(rail['endstop_pin'], endstop)
 
     def test_archive_rejects_service_definitions_scripts_and_executables(self):
         for name, content, mode in [
