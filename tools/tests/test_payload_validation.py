@@ -59,6 +59,35 @@ class PayloadValidationTests(unittest.TestCase):
                 self.assertTrue(config.getboolean('external_rfid_reader',
                                                   'enabled', fallback=True))
 
+    def test_slow_rise_starts_at_head_centering_stop(self):
+        for name in ('K2Plus.cfg', 'K2Pro.cfg'):
+            with self.subTest(model=name):
+                profile = configparser.ConfigParser(
+                    interpolation=None, strict=False, inline_comment_prefixes=('#',))
+                profile.read(self.klipper / name)
+                center = profile['k2_homing_sequence'].getfloat('rise_center_z')
+                self.assertEqual(center, 30.)
+                self.assertEqual(profile['k2_homing_sequence'].getfloat(
+                    'service_clearance'), 10.)
+                self.assertNotIn('home_travel_speed', profile['prtouch'])
+                self.assertNotIn('rise_slow_start_z', profile['z_align'])
+
+    def test_bottom_alignment_speeds_match_model_drivetrain(self):
+        for name, quick, slow, travel in (
+                ('K2Plus.cfg', 30., 10., 30.),
+                ('K2Pro.cfg', 15., 6.2, 10.)):
+            with self.subTest(model=name):
+                profile = configparser.ConfigParser(
+                    interpolation=None, strict=False, inline_comment_prefixes=('#',))
+                profile.read(self.klipper / name)
+                align = profile['z_align']
+                self.assertEqual(align.getfloat('quick_speed'), quick)
+                self.assertEqual(align.getfloat('slow_speed'), slow)
+                self.assertEqual(profile['printer'].getfloat('max_z_velocity'), travel)
+                self.assertEqual(align.getfloat('blow_bed_start_z'), 60.)
+                self.assertEqual(align.getfloat('rise_end_z'), 10.)
+                self.assertNotIn('rise_distance', align)
+
     def test_stock_nozzle_curves_and_limits(self):
         models = {
             'K2Plus': (350, [(25, 260000), (220, 738), (350, 98)]),
@@ -149,13 +178,25 @@ class PayloadValidationTests(unittest.TestCase):
 
     def test_xy_homing_speed_and_retraction(self):
         for model in ('K2Plus', 'K2Pro'):
-            profile = configparser.ConfigParser(interpolation=None, strict=False)
+            profile = configparser.ConfigParser(
+                interpolation=None, strict=False, inline_comment_prefixes=('#',))
             profile.read(self.klipper / (model + '.cfg'))
+            for key in ('xy_service_speed', 'z_service_speed'):
+                self.assertNotIn(key, profile['k2_homing_sequence'])
+            self.assertEqual(profile.getfloat('k2_homing_sequence',
+                                              'xy_backoff_speed'), 60)
+            self.assertEqual(profile.getfloat('k2_homing_sequence',
+                                              'xy_backoff'), 10)
             for axis in ('stepper_x', 'stepper_y'):
                 with self.subTest(model=model, axis=axis):
-                    self.assertEqual(profile.getfloat(axis, 'homing_speed'), 100)
-                    self.assertEqual(profile.getfloat(axis, 'homing_retract_dist'), 10)
-                    self.assertEqual(profile.getfloat(axis, 'second_homing_speed'), 50)
+                    rail = profile[axis]
+                    speed = rail.getfloat('homing_speed')
+                    self.assertEqual(speed, 120)
+                    self.assertEqual(rail.getfloat('homing_retract_speed',
+                                                   fallback=speed), 100)
+                    self.assertNotIn('homing_retract_dist', rail)
+                    self.assertEqual(rail.getfloat('second_homing_speed'), 50)
+            self.assertEqual(profile.getfloat('stepper_z', 'homing_speed'), 5)
 
     def test_cartographer_profiles_install_and_inherit_model_reference(self):
         shared = self.klipper / 'cartographer-macros.cfg'
@@ -182,6 +223,17 @@ class PayloadValidationTests(unittest.TestCase):
             self.assertEqual(merged['gcode_macro BED_MESH_CALIBRATE']['rename_existing'],
                              '_CARTOGRAPHER_MESH_BASE')
         self.assertFalse((self.klipper / 'cartographer.cfg').exists())
+
+    def test_pro_single_switch_clearance(self):
+        profile = configparser.ConfigParser(
+            interpolation=None, strict=False, inline_comment_prefixes=('#',))
+        profile.read(self.klipper / 'K2Pro.cfg')
+        self.assertNotIn('stepper_z1', profile)
+        self.assertEqual(profile['stepper_z']['gear_ratio'], '64:20')
+        self.assertEqual(profile['z_align']['endstop_pin_z'], 'PA15')
+        self.assertEqual(profile['z_align'].getint('zes_untrig', fallback=1), 1)
+        axes = profile['motor_control']['motor_axes'].split(',')
+        self.assertEqual([axis.strip() for axis in axes], ['x', 'y'])
 
     def test_pro_motor_stalls_and_homing_endstops(self):
         profile = configparser.ConfigParser(interpolation=None, strict=False)
