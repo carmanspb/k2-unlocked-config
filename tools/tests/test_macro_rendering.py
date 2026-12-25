@@ -42,7 +42,9 @@ def printer(model, homed='xyz', cartographer=False):
         if name.startswith('variable_')
     }
     settings = {
-        'k2_homing_sequence': {'probe_max_temperature': 150},
+        'k2_homing_sequence': {'probe_max_temperature': 150, 'xy_service_speed': 120},
+        'printer': {'max_z_velocity': 30 if model == 'plus' else 10},
+        'z_align': {'rise_slow_speed': 10 if model == 'plus' else 5},
         'resonance_tester': {'probe_points': ((175., 175., 100.),)},
         'k2_print_warmup': {'max_chamber_target': 60},
         'heater_bed': {'max_temp': 120},
@@ -69,6 +71,7 @@ def printer(model, homed='xyz', cartographer=False):
         'print_stats': {'state': 'printing'},
         'fan': {'speed': .5},
         'gcode_macro _SEPARATE_FROM_PRINT': separation,
+        'gcode_macro PARK': {'minimum_z': config.getint('gcode_macro PARK', 'variable_minimum_z')},
     }
 
 
@@ -117,7 +120,7 @@ class MacroRenderingTests(unittest.TestCase):
                 device['print_stats']['state'] = 'standby'
                 commands = render('calibration.cfg', 'INPUT_SHAPING', device)
                 self.assertEqual(commands,
-                                 ['G90', 'G0 Z100.0 F600', 'SHAPER_CALIBRATE'])
+                                 ['G90', f'G0 Z100.0 F{1800 if model == "plus" else 600}', 'SHAPER_CALIBRATE'])
                 config = configparser.RawConfigParser(strict=False)
                 config.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
                 point = config['resonance_tester']['probe_points'].split(',')
@@ -304,7 +307,7 @@ class MacroRenderingTests(unittest.TestCase):
             commands = render('cartographer-macros.cfg',
                               'CARTOGRAPHER_NOZZLE_CALIBRATE', device)
             self.assertEqual(commands[commands.index('G28 X Y Z') + 1:-1], [
-                'G1 Z5 F600', f'G1 X{ref} Y{ref} F3000',
+                f'G1 Z5 F{600 if model == "plus" else 300}', f'G1 X{ref} Y{ref} F7200',
                 'HOME_Z_PRECISE CURRENT_XY=1 CLEAN=1 SCAN_REFERENCE=1',
                 'CARTOGRAPHER_SCAN_CALIBRATE METHOD=reference'])
             self.assertEqual(render('cartographer-macros.cfg',
@@ -370,7 +373,45 @@ class MacroRenderingTests(unittest.TestCase):
                 commands = render('macros.cfg', 'PARK', device,
                                   {'LOCATION': 'HERE', 'MIN_Z': '100',
                                    'LIFT': '10'})
-                self.assertEqual(commands, ['G90', 'G1 Z98.0 F600', 'M400'])
+                self.assertEqual(commands, ['G90', 'G1 Z13.0 F600', f'G1 Z98.0 F{1800 if model == "plus" else 600}', 'M400'])
+
+    def test_clear_park_uses_custom_limit_and_never_raises_the_bed(self):
+        device = printer('pro')
+        settings = device['configfile']['settings']
+        settings['printer']['max_z_velocity'] = 8
+        settings['box'].update(service_park_lift=5, service_park_z_speed=300)
+        for start in (20, 100, 150):
+            device['toolhead']['position']['z'] = start
+            device['gcode_move'] = {'gcode_position': {'z': start - 2}}
+            commands = render('macros.cfg', 'PARK', device,
+                              {'LOCATION': 'HERE', 'MIN_Z': '100', 'LIFT': '0'})
+            moves = [line for line in commands if line.startswith('G1')]
+            self.assertEqual(moves, ['G1 Z98.0 F480'] if start < 100 else [])
+
+    def test_input_shaping_uses_slow_rise_from_below_test_height(self):
+        device = printer('pro')
+        device['print_stats']['state'] = 'standby'
+        device['toolhead']['position']['z'] = 150
+        self.assertIn('G0 Z100.0 F300',
+                      render('calibration.cfg', 'INPUT_SHAPING', device))
+
+    def test_custom_park_height_applies_to_finish_cancel_and_purge(self):
+        device = printer('plus')
+        device['gcode_macro PARK']['minimum_z'] = 85
+        device['gcode_macro _SEPARATE_FROM_PRINT']['clearance'] = 12
+        device['box'] = {}
+        device['print_stats']['state'] = 'standby'
+        device['extruder']['can_extrude'] = True
+        device['filament_switch_sensor filament_sensor'] = {'filament_detected': True}
+        device['configfile']['settings']['box']['manual_purge_max_length'] = 100
+        for macro in ('_PARK_FINISHED_PRINT', '_PARK_AFTER_PRINT'):
+            commands = render('macros.cfg', macro, device, {'SERVICE': 1})
+            self.assertTrue(any('MIN_Z=85' in command for command in commands))
+        self.assertIn('PARK MIN_Z=85 LIFT=12',
+                      render('macros.cfg', 'PURGE_FILAMENT', device))
+        device['toolhead']['axis_maximum']['z'] = 84
+        with self.assertRaisesRegex(ValueError, 'Z clearance'):
+            render('macros.cfg', 'PURGE_FILAMENT', device)
 
     def test_cancel_park_does_not_move_with_unknown_z(self):
         device = printer('plus', homed='xy')
@@ -464,7 +505,7 @@ class MacroRenderingTests(unittest.TestCase):
                                 expected_separation.extend(
                                     ['G1 Z0.4 F600', '_DETACH_FROM_PRINT'])
                             expected_separation.extend(
-                                [f'G1 Z{lift - initial} F2400', 'M400'])
+                                [f'G1 Z{lift - initial} F{1800 if model == "plus" else 600}', 'M400'])
                         self.assertEqual(separation, expected_separation)
                         self.assertEqual(render('macros.cfg',
                                                 '_RETRACT_FINISHED_PRINT',
@@ -548,7 +589,7 @@ class MacroRenderingTests(unittest.TestCase):
         self.assertEqual(render('macros.cfg', '_SEPARATE_FROM_PRINT',
                                 device), ['G91', 'G1 Z0.4 F600',
                                           '_DETACH_FROM_PRINT',
-                                          'G1 Z9.6 F2400', 'M400'])
+                                          'G1 Z9.6 F1800', 'M400'])
 
     def test_finish_separation_skips_unhomed_axes(self):
         device = printer('pro', homed='xy')
