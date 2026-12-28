@@ -145,7 +145,7 @@ class MacroRenderingTests(unittest.TestCase):
             config = model_config(model)
             self.assertIn('fan', config)
             self.assertIn('fan_generic auxiliary_fan', config)
-            self.assertIn('temperature_fan_manual_floor chamber_exhaust_fans', config)
+            self.assertIn('temperature_fan_manual_floor chamber_fan', config)
             for command, params, expected in (
                 ('M106', {}, 'M106.1 S255.0'),
                 ('M106', {'S': '125.5'}, 'M106.1 S125.5'),
@@ -156,11 +156,11 @@ class MacroRenderingTests(unittest.TestCase):
                 ('M106', {'P': '2', 'S': '204'}, 'SET_FAN_SPEED FAN=auxiliary_fan SPEED=0.8'),
                 ('M106', {'P': '2', 'S': '0'}, 'SET_FAN_SPEED FAN=auxiliary_fan SPEED=0.0'),
                 ('M107', {'P': '2'}, 'SET_FAN_SPEED FAN=auxiliary_fan SPEED=0.0'),
-                ('M106', {'P': '1', 'S': '51'}, 'SET_TEMPERATURE_FAN_MANUAL_SPEED TEMPERATURE_FAN=chamber_exhaust_fans SPEED=0.2'),
-                ('M106', {'P': '3'}, 'SET_TEMPERATURE_FAN_MANUAL_SPEED TEMPERATURE_FAN=chamber_exhaust_fans SPEED=1.0'),
-                ('M106', {'P': '3', 'S': '0'}, 'SET_TEMPERATURE_FAN_MANUAL_SPEED TEMPERATURE_FAN=chamber_exhaust_fans SPEED=0.0'),
-                ('M107', {'P': '1'}, 'SET_TEMPERATURE_FAN_MANUAL_SPEED TEMPERATURE_FAN=chamber_exhaust_fans SPEED=0.0'),
-                ('M107', {'P': '3'}, 'SET_TEMPERATURE_FAN_MANUAL_SPEED TEMPERATURE_FAN=chamber_exhaust_fans SPEED=0.0'),
+                ('M106', {'P': '1', 'S': '51'}, 'SET_TEMPERATURE_FAN_MANUAL_SPEED TEMPERATURE_FAN=chamber_fan SPEED=0.2'),
+                ('M106', {'P': '3'}, 'SET_TEMPERATURE_FAN_MANUAL_SPEED TEMPERATURE_FAN=chamber_fan SPEED=1.0'),
+                ('M106', {'P': '3', 'S': '0'}, 'SET_TEMPERATURE_FAN_MANUAL_SPEED TEMPERATURE_FAN=chamber_fan SPEED=0.0'),
+                ('M107', {'P': '1'}, 'SET_TEMPERATURE_FAN_MANUAL_SPEED TEMPERATURE_FAN=chamber_fan SPEED=0.0'),
+                ('M107', {'P': '3'}, 'SET_TEMPERATURE_FAN_MANUAL_SPEED TEMPERATURE_FAN=chamber_fan SPEED=0.0'),
             ):
                 with self.subTest(model=model, command=command, params=params):
                     self.assertEqual(dispatch(device, command, params), [expected])
@@ -775,8 +775,8 @@ class MacroRenderingTests(unittest.TestCase):
                       commands)
 
     def test_manual_exhaust_resets_at_shared_job_boundaries(self):
-        reset = 'SET_TEMPERATURE_FAN_MANUAL_SPEED TEMPERATURE_FAN=chamber_exhaust_fans SPEED=0'
-        target = 'SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=chamber_exhaust_fans TARGET=0'
+        reset = 'SET_TEMPERATURE_FAN_MANUAL_SPEED TEMPERATURE_FAN=chamber_fan SPEED=0'
+        target = 'SET_TEMPERATURE_FAN_TARGET TEMPERATURE_FAN=chamber_fan TARGET=0'
         for model in ('plus', 'pro'):
             for cartographer in (False, True):
                 for cfs in (False, True):
@@ -824,7 +824,7 @@ class MacroRenderingTests(unittest.TestCase):
                         self.assertNotIn(reset, render('macros.cfg', 'PAUSE', device))
                         # A custom profile without the manual floor must still start
                         # and clean up without calling an unregistered fan command.
-                        del device['configfile']['settings']['temperature_fan_manual_floor chamber_exhaust_fans']
+                        del device['configfile']['settings']['temperature_fan_manual_floor chamber_fan']
                         self.assertNotIn(reset, render('macros.cfg', 'START_PRINT', device,
                                                       {'BED_TEMP': '60', 'EXTRUDER_TEMP': '220'}))
                         cleanup_script = render('macros.cfg', 'PRINT_CLEANUP', device)
