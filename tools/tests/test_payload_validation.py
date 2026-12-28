@@ -59,7 +59,7 @@ class PayloadValidationTests(unittest.TestCase):
                 self.assertTrue(config.getboolean('external_rfid_reader',
                                                   'enabled', fallback=True))
 
-    def test_ptc_tachometers_match_stock_model_wiring(self):
+    def test_ptc_feedback_uses_one_native_tachometer_on_both_models(self):
         for name in ('K2Plus.cfg', 'K2Pro.cfg'):
             with self.subTest(model=name):
                 profile = configparser.ConfigParser(
@@ -69,18 +69,12 @@ class PayloadValidationTests(unittest.TestCase):
                 fan = profile['chamber_heater_circulation_fan chamber_heater_fan']
                 self.assertEqual(fan['pin'], '!PB14')
                 self.assertEqual(fan['enable_pin'], 'PB2')
+                self.assertEqual(fan['tachometer_pin'], 'PC6')
+                self.assertNotIn('tachometer_pins', fan)
                 self.assertEqual(fan.getint('tachometer_ppr'), 2)
                 self.assertEqual(fan.getfloat('tachometer_poll_interval'), .0005)
-                if name == 'K2Pro.cfg':
-                    self.assertNotIn('tachometer_pin', fan)
-                    self.assertEqual([pin.strip() for pin in
-                                      fan['tachometer_pins'].split(',')],
-                                     ['PC6', 'PC2'])
-                    self.assertIn('heater_fan chamber_heater_fan',
-                                  profile['fan_feedback']['shutdown_fans'])
-                else:
-                    self.assertNotIn('tachometer_pins', fan)
-                    self.assertEqual(fan['tachometer_pin'], 'PC6')
+                self.assertIn('heater_fan chamber_heater_fan',
+                              profile['fan_feedback']['shutdown_fans'])
 
     def test_nozzle_shake_is_disabled_by_each_model_after_install(self):
         for name in ('K2Plus.cfg', 'K2Pro.cfg'):
