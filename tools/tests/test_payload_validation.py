@@ -167,7 +167,7 @@ class PayloadValidationTests(unittest.TestCase):
                             self.assertEqual(thermal.getfloat('min_temp'), -30.)
                             self.assertEqual(thermal.getfloat('max_temp'), 350.)
                             self.assertEqual(thermal.getfloat('temp_coeff'),
-                                             0.0 if flowtech else -0.00083)
+                                             -0.00025 if flowtech else -0.00083)
                             self.assertEqual(thermal.getfloat('max_z_adjustment'), 0.10)
 
                             heater = profile['extruder']
