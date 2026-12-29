@@ -1028,6 +1028,31 @@ class MacroRenderingTests(unittest.TestCase):
                 self.assertNotIn('SAVE_GCODE_STATE', section['gcode'])
                 self.assertNotIn('RESTORE_GCODE_STATE', section['gcode'])
 
+    def test_runout_dispatch_uses_box_owner_for_every_filament_source(self):
+        # The raw switch has just gone false, and loaded can already be
+        # cleared by the latest sample. The Box engine owns the last source.
+        for model in ('plus', 'pro'):
+            for cfs_online in (False, True):
+                for external in (False, True):
+                    for loaded in (False, True):
+                        with self.subTest(model=model, cfs=cfs_online,
+                                          external=external, loaded=loaded):
+                            device = printer(model)
+                            device['box'] = {
+                                'slots': [{'external': external,
+                                           'loaded': loaded}],
+                                'boxes': [{'online': True}]
+                                if cfs_online else [],
+                            }
+                            self.assertEqual(render(
+                                'macros.cfg', '_RUNOUT_REFILL', device),
+                                ['M400', 'BOX_RUNOUT_CHECK'])
+        device = printer('plus')
+        device.pop('box', None)
+        self.assertEqual(render('macros.cfg', '_RUNOUT_REFILL', device),
+                         ['M400', 'RESPOND MSG="Filament ran out. '
+                          'Load filament, then resume."'])
+
     def test_pause_and_cancel_keep_cleanup_order(self):
         device = printer('plus')
         device['extruder'].update(can_extrude=True, target=220)
