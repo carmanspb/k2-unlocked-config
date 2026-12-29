@@ -91,6 +91,22 @@ class PayloadValidationTests(unittest.TestCase):
                 self.assertNotIn('clean_shake_accel', profile['box'])
                 self.assertNotIn('clean_shake_right_x', profile['box'])
 
+    def test_purge_cooling_uses_shared_five_second_dwell(self):
+        for name in ('K2Plus.cfg', 'K2Pro.cfg'):
+            with self.subTest(model=name):
+                profile = configparser.ConfigParser(
+                    interpolation=None, strict=False,
+                    inline_comment_prefixes=('#',))
+                profile.read(self.klipper / name)
+                self.assertIn('include cfs.cfg', profile.sections())
+                self.assertNotIn('snap_fan_dwell_ms', profile['box'])
+                self.assertNotIn('snap_fan_speed', profile['box'])
+                profile.read(self.klipper / 'cfs.cfg')
+                self.assertEqual(profile['box'].getint('snap_fan_dwell_ms'),
+                                 5000)
+                self.assertEqual(profile['box'].getfloat('snap_fan_speed'), 1.)
+                self.assertNotIn('intermediate_release_dwell_ms', profile['box'])
+
     def test_slow_rise_starts_at_head_centering_stop(self):
         for name in ('K2Plus.cfg', 'K2Pro.cfg'):
             with self.subTest(model=name):
