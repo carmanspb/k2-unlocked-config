@@ -28,22 +28,29 @@ The base model profile includes `printer-overrides.cfg` last. Enable scanning
 there with `[include cartographer.cfg]`. Then edit the installed
 `cartographer.cfg` using its setup comments:
 
-1. The supplied USB profile uses `/dev/k2-cartographer`, created by the
-   K2 Unlocked Alpine image for one connected Cartographer probe. If using
-   CAN, replace `serial:` with the probe's `canbus_uuid:` instead.
+1. Connect the probe using USB. The supplied profile uses
+   `/dev/k2-cartographer`, created by the K2 Unlocked Alpine image for one
+   connected Cartographer probe.
 2. Set `x_offset` and `y_offset` to the coil center minus the nozzle center.
    The supplied mount preset is X0/Y−21 mm; left and front are negative.
-3. Keep the X-direction snake path or adjust its turn allowance as described
-   below if you change direction or maximum corner radius.
-4. Edit `mesh_min` and `mesh_max` in this same file for your mount and usable
-   plate area. Do not change the native PRTouch bounds in the base printer file.
+3. Set `mesh_min` and `mesh_max` for your mount and usable plate area. Do not
+   change the native PRTouch bounds in the base printer file.
 
-Keep mount measurements and saved calibration in
-the installed printer-local files, outside the tracked default profiles.
-Existing installed `cartographer.cfg` files retain their current serial setting;
-owners can change only that line to `/dev/k2-cartographer` after updating the
-Platform image. To roll back to an older image, restore the probe's full
-`/dev/serial/by-id/` path in the installed configuration.
+On a Config package update, the settings service rebuilds
+`printer-overrides.cfg` from its template, retaining only supported hardware
+selections (DXC2, FlowTech, and Cartographer) and a valid explicit side-panel RFID
+setting. It rebuilds `cartographer.cfg` from the selected model's profile,
+retaining the four supported geometry fields (`x_offset`, `y_offset`,
+`mesh_min`, and `mesh_max`) together if they pass validation. If a geometry
+tuple is incomplete, invalid, or ambiguous, the model defaults apply.
+Klipper's `SAVE_CONFIG` calibration in `printer.cfg` is retained separately.
+
+Manual developer settings, such as an alternate serial path, CAN configuration,
+scan direction, or turn radius, are not part of the supported owner setup and
+are not carried forward automatically. Review the upgrade backup and reapply
+only the manual settings you still need. If you change the scan direction or
+turn radius, recalculate the mesh bounds as described in the next section.
+Ordinary boots with unchanged packages do not replace these files.
 
 ### Calculate mesh bounds and turn clearance
 
