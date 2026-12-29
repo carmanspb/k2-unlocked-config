@@ -831,6 +831,46 @@ class MacroRenderingTests(unittest.TestCase):
                         self.assertNotIn(reset, cleanup_script)
                         self.assertIn(target, cleanup_script)
 
+    def test_terminal_cleanup_clears_excluded_objects_before_motion(self):
+        reset = 'EXCLUDE_OBJECT_DEFINE RESET=1'
+        for model in ('plus', 'pro'):
+            with self.subTest(model=model):
+                config = model_config(model)
+                self.assertIn('exclude_object', config)
+                self.assertEqual(config['virtual_sdcard']['on_error_gcode'],
+                                 'PRINT_CLEANUP')
+                device = printer(model)
+                device['heaters'] = {'available_heaters': ['extruder', 'heater_bed']}
+                device['exclude_object'] = {
+                    'current_object': 'cube', 'excluded_objects': ['cube']}
+                device['box'] = {'unload_after_print_enabled': False}
+                for keep_hot in (0, 1):
+                    commands = render('macros.cfg', 'PRINT_CLEANUP', device,
+                                      {'KEEP_NOZZLE_HOT': keep_hot})
+                    self.assertEqual(commands.count(reset), 1)
+                    self.assertEqual(commands[0], reset)
+                    self.assertLess(commands.index(reset), commands.index('BED_MESH_CLEAR'))
+                    self.assertNotIn('SDCARD_RESET_FILE', commands)
+                end = render('macros.cfg', 'END_PRINT', device)
+                self.assertLess(end.index('PRINT_CLEANUP KEEP_NOZZLE_HOT=0'),
+                                end.index('_RETRACT_FINISHED_PRINT'))
+                for paused in (False, True):
+                    device['print_stats']['state'] = 'paused' if paused else 'printing'
+                    device['pause_resume']['is_paused'] = paused
+                    cancel = render('macros.cfg', 'CANCEL_PRINT', device)
+                    cleanup = cancel.index('PRINT_CLEANUP')
+                    self.assertLess(cancel.index('CANCEL_PRINT_BASE'), cleanup)
+                    self.assertTrue(cancel[cleanup + 1].startswith('_PARK_AFTER_PRINT'))
+                    self.assertNotIn('SDCARD_RESET_FILE', cancel)
+                device['gcode_macro PAUSE'] = dict(nozzle_target=0,
+                    part_cooling=0.4, auxiliary_cooling=0.8)
+                self.assertNotIn(reset, render('macros.cfg', 'RESUME', device))
+                device['pause_resume']['is_paused'] = False
+                device['print_stats']['state'] = 'printing'
+                self.assertNotIn(reset, render('macros.cfg', 'PAUSE', device))
+                del device['exclude_object']
+                self.assertNotIn(reset, render('macros.cfg', 'PRINT_CLEANUP', device))
+
     def test_print_end_uses_shared_cleanup_for_both_models(self):
         for model in ('plus', 'pro'):
             device = printer(model)
