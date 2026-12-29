@@ -104,6 +104,11 @@ def printer(model, homed='xyz', cartographer=False):
     # the service speed from the slower configured XY homing speed.
     settings['extruder']['min_extrude_temp'] = config.getfloat(
         'extruder', 'min_extrude_temp', fallback=170.)
+    # Native ExtruderStepper registers both configured values and its defaults.
+    settings['extruder']['pressure_advance'] = config.getfloat(
+        'extruder', 'pressure_advance', fallback=0.)
+    settings['extruder']['pressure_advance_smooth_time'] = config.getfloat(
+        'extruder', 'pressure_advance_smooth_time', fallback=.040)
     settings['k2_homing_sequence']['xy_service_speed'] = config.getfloat(
         'k2_homing_sequence', 'xy_service_speed', fallback=min(
             config.getfloat('stepper_' + axis, 'homing_speed') for axis in 'xy'))
@@ -377,12 +382,40 @@ class MacroRenderingTests(unittest.TestCase):
                 commands = render('macros.cfg', 'START_PRINT', device,
                                   {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
                 resets = ['M220 S100', 'M221 S100',
+                          'SET_PRESSURE_ADVANCE EXTRUDER=extruder ADVANCE=0.0 SMOOTH_TIME=0.04',
                           f'SET_VELOCITY_LIMIT VELOCITY=620 ACCEL={accel}.0 '
                           f'SQUARE_CORNER_VELOCITY=7 MINIMUM_CRUISE_RATIO={ratio}']
                 self.assertEqual([line for line in commands if line.startswith(
-                    ('M220 ', 'M221 ', 'SET_VELOCITY_LIMIT '))], resets)
+                    ('M220 ', 'M221 ', 'SET_PRESSURE_ADVANCE ', 'SET_VELOCITY_LIMIT '))], resets)
                 self.assertLess(commands.index(resets[-1]),
                                 commands.index('CFS_READ_PRINT_SETTINGS SOURCE=AUTO'))
+
+    def test_print_start_restores_configured_pressure_advance(self):
+        params = {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'}
+        for model in ('plus', 'pro'):
+            for scanner in (False, True):
+                with self.subTest(model=model, scanner=scanner):
+                    device = printer(model, cartographer=scanner)
+                    device['configfile']['settings']['extruder'].update(
+                        pressure_advance=.025, pressure_advance_smooth_time=.055)
+                    # Previous job's live values must not become the next baseline.
+                    device['extruder'].update(pressure_advance=.09, smooth_time=.08)
+                    expected = ('SET_PRESSURE_ADVANCE EXTRUDER=extruder '
+                                'ADVANCE=0.025 SMOOTH_TIME=0.055')
+                    for _ in range(2):
+                        commands = render('macros.cfg', 'START_PRINT', device, params)
+                        self.assertEqual([line for line in commands if
+                                          line.startswith('SET_PRESSURE_ADVANCE ')],
+                                         [expected])
+                        self.assertLess(commands.index('M221 S100'),
+                                        commands.index(expected))
+                        device['extruder'].update(pressure_advance=.12, smooth_time=.1)
+                    device['pause_resume']['is_paused'] = True
+                    device['gcode_macro PAUSE'] = dict(nozzle_target=0, part_cooling=0)
+                    for name in ('PAUSE', 'RESUME', 'PRINT_CLEANUP'):
+                        commands = render('macros.cfg', name, device)
+                        self.assertFalse(any(line.startswith('SET_PRESSURE_ADVANCE ')
+                                             for line in commands))
 
     def test_resume_keeps_saved_tuning(self):
         device = printer('plus')
