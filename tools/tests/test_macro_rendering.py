@@ -1142,6 +1142,29 @@ class MacroRenderingTests(unittest.TestCase):
             'TURN_OFF_HEATERS', 'M400', 'PRINT_CLEANUP',
             '_PARK_AFTER_PRINT SERVICE=1 RETRACT=1 SEPARATE=1'])
 
+    def test_pause_completes_machine_clearance_after_parking(self):
+        for model in ('plus', 'pro'):
+            for cartographer in (False, True):
+                for lift in ({}, {'PARK_LIFT': 50}):
+                    with self.subTest(model=model, cartographer=cartographer,
+                                      lift=lift):
+                        device = printer(model, cartographer=cartographer)
+                        command = 'ENSURE_PAUSE_SERVICE_CLEARANCE'
+                        device['gcode']['commands'][command] = {}
+                        paused = render('macros.cfg', 'PAUSE', device, lift)
+                        correction = next(line for line in paused
+                                          if line.startswith(command))
+                        park = next(line for line in paused
+                                    if line.startswith('PARK '))
+                        self.assertLess(paused.index(park),
+                                        paused.index(correction))
+                        self.assertLess(paused.index(correction),
+                                        paused.index('M107'))
+                        del device['gcode']['commands'][command]
+                        self.assertFalse(any(line.startswith(command)
+                            for line in render('macros.cfg', 'PAUSE',
+                                               device, lift)))
+
     def test_resume_travel_matches_service_speed_on_both_models(self):
         shared = configparser.RawConfigParser(
             strict=False, inline_comment_prefixes=('#',))
