@@ -59,6 +59,14 @@ class PayloadValidationTests(unittest.TestCase):
                 self.assertTrue(config.getboolean('external_rfid_reader',
                                                   'enabled', fallback=True))
 
+    def test_native_beeper_is_loaded_by_both_model_defaults(self):
+        for name in ('K2Plus.cfg', 'K2Pro.cfg'):
+            with self.subTest(model=name):
+                config = configparser.ConfigParser(interpolation=None, strict=False)
+                config.read(self.klipper / name)
+                self.assertTrue(config.has_section('beeper'))
+                self.assertEqual(dict(config['beeper']), {})
+
     def test_ptc_feedback_uses_one_native_tachometer_on_both_models(self):
         for name in ('K2Plus.cfg', 'K2Pro.cfg'):
             with self.subTest(model=name):
