@@ -817,7 +817,8 @@ class MacroRenderingTests(unittest.TestCase):
                         device = printer(model, cartographer=cartographer)
                         device['fan_generic auxiliary_fan'] = {'speed': 0.8}
                         device['virtual_sdcard']['file_path'] = 'object.gcode'
-                        device['box'] = {'boxes': [{}] if cfs else [], 'data_ready': cfs,
+                        device['box'] = {'boxes': [{}] if cfs else [],
+                                         'data_ready': True,
                                          'unload_after_print_enabled': cfs,
                                          'loaded_slot': 1 if cfs else 16,
                                          'slots': [{'index': 1, 'external': False},
@@ -876,7 +877,8 @@ class MacroRenderingTests(unittest.TestCase):
                 device['heaters'] = {'available_heaters': ['extruder', 'heater_bed']}
                 device['exclude_object'] = {
                     'current_object': 'cube', 'excluded_objects': ['cube']}
-                device['box'] = {'unload_after_print_enabled': False}
+                device['box'] = {'unload_after_print_enabled': False,
+                                 'data_ready': True}
                 for keep_hot in (0, 1):
                     commands = render('macros.cfg', 'PRINT_CLEANUP', device,
                                       {'KEEP_NOZZLE_HOT': keep_hot})
@@ -1165,6 +1167,35 @@ class MacroRenderingTests(unittest.TestCase):
                             for line in render('macros.cfg', 'PAUSE',
                                                device, lift)))
 
+    def test_resume_requires_box_filament_status_for_both_models(self):
+        for model in ('plus', 'pro'):
+            for cfs in (False, True):
+                with self.subTest(model=model, cfs=cfs):
+                    device = printer(model)
+                    device['pause_resume']['is_paused'] = True
+                    device['gcode_macro PAUSE'] = dict(
+                        nozzle_target=220, part_cooling=0, auxiliary_cooling=0)
+                    device['box'] = {'data_ready': False,
+                                     'boxes': [1] if cfs else [],
+                                     'recovery': {'blocked': False}}
+                    with self.assertRaisesRegex(ValueError,
+                                                'Wait for filament status'):
+                        render('macros.cfg', 'RESUME', device)
+                    device['box']['data_ready'] = True
+                    commands = render('macros.cfg', 'RESUME', device)
+                    self.assertLess(commands.index('_BOX_RESUME_PREPARE'),
+                                    commands.index('RESUME_BASE'))
+                    device['box']['data_ready'] = False
+                    device['box']['recovery']['blocked'] = True
+                    commands = render('macros.cfg', 'RESUME', device)
+                    self.assertLess(commands.index('_BOX_RESUME_PREPARE'),
+                                    commands.index('RESUME_BASE'))
+                    # A non-Box configuration still uses the legacy fallback.
+                    del device['box']
+                    commands = render('macros.cfg', 'RESUME', device)
+                    self.assertIn('M109 S220', commands)
+                    self.assertNotIn('_BOX_RESUME_PREPARE', commands)
+
     def test_resume_travel_matches_service_speed_on_both_models(self):
         shared = configparser.RawConfigParser(
             strict=False, inline_comment_prefixes=('#',))
@@ -1189,9 +1220,10 @@ class MacroRenderingTests(unittest.TestCase):
                             'nozzle_target': 210., 'part_cooling': 0.5,
                             'auxiliary_cooling': 0.,
                         }
-                        device['box'] = {'data_ready': cfs, 'boxes': [1] if cfs else []}
+                        device['box'] = {'data_ready': True,
+                                         'boxes': [1] if cfs else []}
                         commands = render('macros.cfg', 'RESUME', device, override)
-                        setup = '_BOX_RESUME_PREPARE' if cfs else 'M109 S210.0'
+                        setup = '_BOX_RESUME_PREPARE'
                         speed = ' VELOCITY=150' if override else ''
                         self.assertIn(setup, commands)
                         self.assertLess(commands.index(setup), commands.index(
