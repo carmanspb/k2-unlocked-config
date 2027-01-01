@@ -123,6 +123,7 @@ def printer(model, homed='xyz', cartographer=False):
         'toolhead': {'homed_axes': homed,
                      'position': {'x': center[0], 'y': center[1], 'z': 10},
                      'axis_minimum': minimum, 'axis_maximum': maximum},
+        'heater_bed': {'temperature': 25, 'target': 0},
         'extruder': {'temperature': 25, 'target': 0,
                      'can_extrude': False},
         'virtual_sdcard': {'file_path': ''},
@@ -341,7 +342,7 @@ class MacroRenderingTests(unittest.TestCase):
                                   printer(model),
                                   {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
                 self.assertEqual(commands.count(
-                    'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=0.0'), 1)
+                    'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=0.0 INITIAL_BED_TEMP=25'), 1)
 
     def test_standalone_z_tilt_passes_configured_bed_temperature(self):
         path = 'models/k2-plus.cfg'
@@ -462,11 +463,30 @@ class MacroRenderingTests(unittest.TestCase):
                                   {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
                 home = commands.index('HOME_FOR_PRINT')
                 self.assertEqual(commands[home + 1],
-                                 'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=0.0')
+                                 'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=0.0 INITIAL_BED_TEMP=25')
                 self.assertFalse(any(line.startswith((
                     'HOME_IF_NEEDED ', 'G28', 'PRINT_WARMUP ', 'PREPARE_Z',
                     'TEMPERATURE_WAIT ')) for line in commands))
                 self.assertEqual(commands[-1], 'REPORT_PRINTING')
+
+    def test_print_start_forwards_preheat_actual_bed_snapshot(self):
+        for model in ('plus', 'pro'):
+            with self.subTest(model=model):
+                device = printer(model, homed='')
+                device['heater_bed'].update(temperature=68.5, target=70.)
+                commands = render('macros.cfg', 'START_PRINT', device,
+                                  {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
+                self.assertLess(commands.index('M140 S70.0'),
+                                commands.index('HOME_FOR_PRINT'))
+                self.assertEqual(
+                    commands[commands.index('HOME_FOR_PRINT') + 1],
+                    'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=0.0 INITIAL_BED_TEMP=68.5')
+                profile = configparser.RawConfigParser(
+                    strict=False, inline_comment_prefixes=('#',))
+                profile.read(ROOT / 'models' / ('k2-' + model + '.cfg'))
+                self.assertNotIn('soak_seconds', profile['k2_print_warmup'])
+                self.assertEqual(profile['k2_print_warmup'].getfloat(
+                    'high_soak_seconds'), 300.)
 
     def test_hot_print_start_delegates_cooldown_to_combined_homing(self):
         for model in ('plus', 'pro'):
@@ -483,7 +503,7 @@ class MacroRenderingTests(unittest.TestCase):
                         self.assertLess(commands.index('M104 S0'), home)
                         self.assertLess(commands.index('M140 S70.0'), home)
                         self.assertEqual(commands[home + 1],
-                                         'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=0.0')
+                                         'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=0.0 INITIAL_BED_TEMP=25')
                         self.assertFalse(any(line.startswith((
                             'TEMPERATURE_WAIT ', 'HOME_IF_NEEDED ', 'G28'))
                             for line in commands))
@@ -492,7 +512,7 @@ class MacroRenderingTests(unittest.TestCase):
         device = printer(model, homed, cartographer=scanner)
         device['box'] = {}
         commands = render('macros.cfg', 'START_PRINT', device, params)
-        prepare = 'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=45.0'
+        prepare = 'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=45.0 INITIAL_BED_TEMP=25'
         self.assertEqual(commands.count(prepare), 1)
         self.assertFalse(any(line.startswith('PRINT_WARMUP')
                              for line in commands))
