@@ -669,6 +669,30 @@ class MacroRenderingTests(unittest.TestCase):
                                     {'METHOD': 'tap'}),
                              ['_RUN_CARTOGRAPHER_MESH METHOD=tap'])
 
+    def test_scanner_mesh_reference_is_session_only(self):
+        for model in ('plus', 'pro'):
+            for prepared in (False, True):
+                with self.subTest(model=model, prepared=prepared):
+                    device = printer(model, cartographer=True)
+                    device['gcode_move'] = {'homing_origin': dict(x=0, y=0, z=0)}
+                    device['heater_bed'] = dict(target=60, temperature=60)
+                    params = {'Z_PREPARED': '1'} if prepared else {}
+                    mesh = render('cartographer-macros.cfg',
+                                  'BED_MESH_CALIBRATE', device, params)
+                    self.assertIn('_CARTOGRAPHER_NOZZLE_PREPARE_SCAN', mesh)
+                    calibration = render('cartographer-macros.cfg',
+                                         '_CARTOGRAPHER_NOZZLE_PREPARE_SCAN',
+                                         device)
+                    self.assertEqual(calibration[-1],
+                                     'CARTOGRAPHER_SCAN_CALIBRATE METHOD=reference_runtime')
+                    self.assertFalse(any('SAVE_CONFIG' in line for line in calibration))
+                    device['print_stats']['state'] = 'standby'
+                    commissioning = render('cartographer-macros.cfg',
+                                           'CARTOGRAPHER_NOZZLE_CALIBRATE', device)
+                    self.assertIn('CARTOGRAPHER_SCAN_CALIBRATE METHOD=reference',
+                                  commissioning)
+                    self.assertIn('SAVE_CONFIG', commissioning[-1])
+
     def test_scanner_prepares_standalone_z_only(self):
         device = printer('plus', cartographer=True)
         standalone = render('cartographer-macros.cfg',
