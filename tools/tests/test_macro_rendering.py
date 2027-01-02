@@ -1373,6 +1373,28 @@ class MacroRenderingTests(unittest.TestCase):
                     self.assertEqual('NOZZLE_CLEAN RETURN=0' in commands,
                                      hot and clear)
 
+    def test_motor_communication_pause_captures_without_motion(self):
+        for model in ('plus', 'pro'):
+            for cartographer in (False, True):
+                with self.subTest(model=model, cartographer=cartographer):
+                    device = printer(model, cartographer=cartographer)
+                    device['box'] = {}
+                    device['print_stats']['state'] = 'paused'
+                    device['extruder'].update(can_extrude=True,target=220)
+                    self.assertEqual(render('macros.cfg', '_MOTOR_COMMUNICATION_PAUSE', device),
+                                     ['PAUSE MOTOR_COMMUNICATION=1'])
+                    commands = render('macros.cfg','PAUSE',device,
+                                      {'MOTOR_COMMUNICATION':1})
+                    self.assertIn('_BOX_PAUSE_CAPTURE',commands)
+                    self.assertIn('PAUSE_BASE MOTOR_COMMUNICATION=1',commands)
+                    self.assertTrue(any(line.startswith('M104 S') for line in commands))
+                    self.assertFalse(any(line.startswith(('G1','PARK','_SEPARATE_FROM_PRINT',
+                        'CFS_RECORD_PAUSE_RETRACT','ENSURE_PAUSE_SERVICE_CLEARANCE','M400'))
+                        for line in commands))
+                    normal = render('macros.cfg','PAUSE',device)
+                    self.assertIn('G1 E-2.0 F360.0',normal)
+                    self.assertIn('PARK LIFT=0',normal)
+
     def test_pause_parks_after_virtual_sd_was_gated(self):
         device = printer('plus')
         device['print_stats']['state'] = 'paused'
