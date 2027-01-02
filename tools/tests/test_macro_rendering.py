@@ -73,6 +73,7 @@ def printer(model, homed='xyz', cartographer=False):
     settings = {section: dict(config[section]) for section in config.sections()}
     numeric_options = {
         'k2_homing_sequence': ('probe_max_temperature', 'clearance'),
+        'prtouch': ('touch_temperature',),
         'printer': ('max_z_velocity', 'max_velocity', 'max_accel',
                     'square_corner_velocity', 'minimum_cruise_ratio'),
         'z_align': ('rise_slow_speed',),
@@ -500,13 +501,37 @@ class MacroRenderingTests(unittest.TestCase):
                         commands = render('macros.cfg', 'START_PRINT', device,
                                           {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
                         home = commands.index('HOME_FOR_PRINT')
-                        self.assertLess(commands.index('M104 S0'), home)
+                        self.assertLess(commands.index('M104 S140.0'),
+                                        commands.index('M140 S70.0'))
+                        self.assertNotIn('M104 S0', commands)
+                        self.assertEqual(commands.count('M104 S140.0'), 1)
                         self.assertLess(commands.index('M140 S70.0'), home)
                         self.assertEqual(commands[home + 1],
                                          'PREPARE_PRINT_Z BED_TEMP=70.0 CHAMBER_TEMP=0.0 INITIAL_BED_TEMP=25')
                         self.assertFalse(any(line.startswith((
                             'TEMPERATURE_WAIT ', 'HOME_IF_NEEDED ', 'G28'))
                             for line in commands))
+
+    def test_cold_print_uses_configured_touch_temperature_before_homing(self):
+        for model in ('plus', 'pro'):
+            for scanner in (False, True):
+                for homed in ('', 'xyz'):
+                    with self.subTest(model=model, scanner=scanner, homed=homed):
+                        device = printer(model, homed, cartographer=scanner)
+                        settings = device['configfile']['settings']
+                        settings['prtouch']['touch_temperature'] = 135.
+                        commands = render('macros.cfg', 'START_PRINT', device,
+                                          {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
+                        self.assertLess(commands.index('M104 S135.0'),
+                                        commands.index('M140 S70.0'))
+                        self.assertLess(commands.index('M140 S70.0'),
+                                        commands.index('HOME_FOR_PRINT'))
+                        self.assertNotIn('M104 S0', commands)
+                        self.assertIn('M109 S220.0', commands)
+                        settings['prtouch']['touch_temperature'] = 151.
+                        with self.assertRaisesRegex(ValueError, 'Z probe limit'):
+                            render('macros.cfg', 'START_PRINT', device,
+                                   {'BED_TEMP': '70', 'EXTRUDER_TEMP': '220'})
 
     def _check_print_start(self, model, scanner, homed, params):
         device = printer(model, homed, cartographer=scanner)
