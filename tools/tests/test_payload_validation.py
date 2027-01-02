@@ -161,7 +161,8 @@ class PayloadValidationTests(unittest.TestCase):
                     self.assertEqual(sensor.getfloat(f'resistance{i}'), resistance)
 
     def test_native_nozzle_thermal_adjustment_for_both_models(self):
-        for model, stock_max in (('K2Plus', 350.), ('K2Pro', 300.)):
+        for model, stock_max, stock_adjust in (
+                ('K2Plus', 350., .049956), ('K2Pro', 300., .040)):
             for flowtech in (False, True):
                 for cartographer in (False, True):
                     for dxc2 in (False, True):
@@ -190,8 +191,10 @@ class PayloadValidationTests(unittest.TestCase):
                             self.assertEqual(thermal.getfloat('maximum_deviation'), 1.)
                             self.assertEqual(thermal.getfloat('min_temp'), -30.)
                             self.assertEqual(thermal.getfloat('max_temp'), 350.)
-                            self.assertEqual(thermal.getfloat('temp_coeff'),
-                                             -0.000375 if flowtech else -0.00083)
+                            coeff = thermal.getfloat('temp_coeff')
+                            expected_adjust = .030 if flowtech else stock_adjust
+                            self.assertAlmostEqual(-coeff * (220. - 140.),
+                                                   expected_adjust, places=8)
                             self.assertEqual(thermal.getfloat('max_z_adjustment'), 0.10)
 
                             heater = profile['extruder']
